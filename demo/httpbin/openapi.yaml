@@ -12,9 +12,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [args, headers, origin, url]
+                required: [headers, origin, url]
                 properties:
-                  args: {type: object}
                   headers: {type: object}
                   origin: {type: string}
                   url: {type: string}
