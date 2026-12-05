@@ -42,14 +42,14 @@ jobs:
           cmp build/release/downstream-radar.tar.gz build/wheel-extension.tar.gz
       - name: Generate the inspection artifacts
         run: |
-          bash scripts/demo.sh build/break
+          bash demo/replay.sh build/break
           if downstream-radar gate build/break/report.json; then
             echo "Expected the contract gate to fail." >&2
             exit 1
           else
             test "$?" -eq 1
           fi
-          bash scripts/demo.sh build/restore restore
+          bash demo/replay.sh build/restore restore
           downstream-radar gate build/restore/report.json
       - name: Exercise the pytest adapter and joined reports
         run: |

@@ -2,18 +2,7 @@
 
 See which services a contract change affects before you merge it. Downstream Radar is a Relate extension for HTTP APIs and Kafka events. It connects a changed field to the services seen in a trace and to the tests that show what breaks.
 
-## Quick start
-
-Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0). Run this from a clone of the repo.
-
-    python3 -m venv .venv
-    . .venv/bin/activate
-    python -m pip install '.[pytest]'
-    python demo/review.py invoice --output build/invoice-review
-
-The example removes `currency` from a Kafka event. **Ledger breaks**, **Notifications passes**, and **Audit is unknown** because its trace shows a consumer with no test. The replay uses a saved trace and runs the two sets of consumer tests locally. It needs no Kafka broker or credentials.
-
-The command saves a Relate graph, a JSON report, and a Markdown summary. You can also inspect the [saved graph](demo/impact.rl) and [report](demo/report.json) in this repo.
+The [judge demo](demo/README.md) has a runnable example, expected results, and a saved Relate graph.
 
 ## Use cases
 
@@ -22,13 +11,22 @@ The command saves a Relate graph, a JSON report, and a Markdown summary. You can
 - **Pre-commit checks.** Use the same command locally to catch problems earlier. Put it after the step that builds the bundle and reruns tests for the staged changes. A local hook gives fast feedback, and a required CI check enforces the rule for the team.
 - **API and platform reviews.** Use the trace path to find the caller, Kafka publisher, and consumers involved. Share the report so reviewers can see the field, test, and run that support a decision.
 
-## Check your own change
+## Install
 
-Keep the virtual environment active so the Relate extension can use its Python dependencies.
+Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. Run these commands from the repository root.
 
+    python3 -m venv .venv
+    . .venv/bin/activate
+    python -m pip install .
     downstream-radar package build/extension
     relate extension check build/extension
     relate extension install downstream-radar --from build/extension
+
+Keep the virtual environment active when you run the extension.
+
+The build is tested on Linux with Relate 1.5.0 and Python 3.10 and 3.12. Run `relate extension list` to confirm the install.
+
+## Check your own change
 
 Prepare a bundle with your base and proposed contracts. Attach your consumer test results and, if available, an OpenTelemetry trace. Run the check.
 
@@ -36,7 +34,7 @@ Prepare a bundle with your base and proposed contracts. Attach your consumer tes
     downstream-radar check ./bundle --fail-on-unknown
     downstream-radar explain build/radar/impact.rl --report build/radar/report.json
 
-`check` saves the graph and JSON report before it applies the gate. It exits **0** when the gate passes, **1** when it blocks, or **2** when an input or command fails. For automation, use `explain --format json`. For a PR job summary, use `explain --format markdown`. The [GitHub Actions example](examples/github-actions/radar-pr.yml) runs the invoice checks from the actual base and head Git refs.
+`check` saves the graph and JSON report before it applies the gate. It exits **0** when the gate passes, **1** when it blocks, or **2** when an input or command fails. For automation, use `explain --format json`. For a PR job summary, use `explain --format markdown`. The [GitHub Actions example](examples/github-actions/radar-pr.yml) shows how to compare the base and head Git revisions.
 
 To use [pre-commit](https://pre-commit.com/), add a local hook with `entry: downstream-radar check build/contract-review --fail-on-unknown`, `language: system`, and `pass_filenames: false`. Set the entry to your bundle-building script if the hook also needs to prepare the contracts and rerun tests.
 
@@ -48,7 +46,7 @@ To use [pre-commit](https://pre-commit.com/), add a local hook with `entry: down
 
 ## Export test results with pytest
 
-Mark a consumer test with its service and contract. Use `require_field` for fields the consumer needs. A regular test failure still appears in the report. A missing-field assertion also tells Radar which field caused the failure.
+Install the pytest extra with `python -m pip install '.[pytest]'`. Mark a consumer test with its service and contract. Use `require_field` for fields the consumer needs. A regular test failure still appears in the report. A missing-field assertion also tells Radar which field caused the failure.
 
 ```python
 import pytest
@@ -56,11 +54,11 @@ from downstream_radar.test_runs import require_field
 
 
 @pytest.mark.radar(
-    consumer="Ledger",
-    boundary="kafka:demo/invoice.created#InvoiceCreated",
+    consumer="Storefront",
+    boundary="http:Catalog:GET /products/{id}:200:application/json",
 )
-def test_ledger_reads_currency(invoice_event):
-    require_field(invoice_event, "/currency")
+def test_storefront_reads_price(product_response):
+    require_field(product_response, "/price")
 ```
 
 Run the same tests against each build. Set `BASE_SHA`, `HEAD_SHA`, and `TEST_RUN_URL` to the real revision and run IDs. Keep your normal test setup responsible for selecting the build or endpoint.
@@ -82,6 +80,18 @@ A failing assertion still writes evidence. Set each snapshot's `revision` in `ra
 
 A bundle is a folder with a version 1 `radar.json`. Use paths relative to the bundle.
 
+For a first check, save this as `bundle/radar.json` and put the two OpenAPI files at the paths shown.
+
+```json
+{
+  "version": 1,
+  "baseline": {"openapi": [{"service": "Catalog", "spec": "base.yaml"}]},
+  "candidate": {"openapi": [{"service": "Catalog", "spec": "proposed.yaml"}]}
+}
+```
+
+This detects changes in the supported schema fields. Add traces to see observed consumers and test results to verify which consumers break.
+
 | Field | What to put in it |
 | --- | --- |
 | `baseline`, `candidate` | `openapi` entries with `service` and `spec`, or Kafka `events` with `cluster`, `topic`, `event`, and `schema`. Set optional `revision` to pin test evidence to a commit or build ID. Use an empty array when a snapshot has no contracts. |
@@ -94,11 +104,32 @@ HTTP traces use method, route, status, and caller span. Kafka traces use the top
 
 ## How it uses Relate
 
-Relate stores each comparison in a **single local .rl file** so reviewers and agents can reuse the result after CI finishes. The saved example is `demo/impact.rl`. Cypher connects each field to its consumer, tests, and trace. The report includes Kafka-only paths when a producer span is present and labels partial paths when context is missing.
+Relate stores each comparison in a **single local .rl file** so reviewers and agents can reuse the result after CI finishes. Cypher connects each field to its consumer, tests, and trace. The report includes Kafka-only paths when a producer span is present and labels partial paths when context is missing.
 
-    downstream-radar explain demo/impact.rl --report demo/report.json --format json
+```mermaid
+flowchart LR
+    schemas["Base and proposed schemas"] --> radar["Downstream Radar"]
+    tests["Consumer test results"] --> radar
+    traces["Optional OpenTelemetry trace"] --> radar
+    radar --> rl_store["Relate graph (.rl)"]
+    radar --> report["JSON report"]
+    rl_store --> explain["Explain findings"]
+    report --> explain
+    report --> gate["CI gate"]
+```
+
+    downstream-radar explain build/radar/impact.rl --report build/radar/report.json --format json
 
 Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schema events. It flags tracked type, required-field, and constraint changes as unknown. Complex schema shapes such as unions and external references can stop import with a clear error. Trace paths cover up to 12 hops. The graph stores trace metadata and test results, with no HTTP or Kafka message bodies.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Relate reports `no installed action` | Check `relate extension list` in the same shell. Reinstall from `build/extension` if Downstream Radar is missing. |
+| The extension reports a missing Python dependency | Activate the virtual environment and run `python -m pip install .`. Relate uses `python3` from PATH. |
+| `explain` reports that the comparison was not found | Pass the graph and report from the same run. |
+| The result is unknown because test evidence is stale | Rerun the tests against both builds. Check that the revisions and schema fingerprints in the test results match the bundle. |
 
 ## Development
 
@@ -110,4 +141,4 @@ Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schem
     python -m build
     downstream-radar package build/extension --archive build/downstream-radar.tar.gz
 
-See the [replay cases](demo/README.md) for expected results, comparison with a schema-only check, and live trace capture. OpenAI Codex assisted with implementation, tests, and docs.
+OpenAI Codex assisted with implementation, tests, and docs.
