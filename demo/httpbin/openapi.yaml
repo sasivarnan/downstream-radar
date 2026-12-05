@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info:
+  title: httpbin GET response used by the pilot
+  version: '1'
+paths:
+  /get:
+    get:
+      responses:
+        '200':
+          description: Request data echoed by httpbin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [args, headers, origin, url]
+                properties:
+                  args: {type: object}
+                  headers: {type: object}
+                  origin: {type: string}
+                  url: {type: string}

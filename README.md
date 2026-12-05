@@ -13,7 +13,14 @@ The [judge demo](demo/README.md) has a runnable example, expected results, and a
 
 ## Install
 
-Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. Run these commands from the repository root.
+Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. On Linux x86-64, install the Python CLI and the pinned Relate extension from the [v0.3.1 release](https://github.com/sasivarnan/downstream-radar/releases/tag/v0.3.1).
+
+    python3 -m venv .venv
+    . .venv/bin/activate
+    python -m pip install https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream_radar-0.3.1-py3-none-any.whl
+    relate extension install downstream-radar --github sasivarnan/downstream-radar@v0.3.1
+
+To build from source, run these commands from the repository root.
 
     python3 -m venv .venv
     . .venv/bin/activate
@@ -120,7 +127,7 @@ flowchart LR
 
     downstream-radar explain build/radar/impact.rl --report build/radar/report.json --format json
 
-Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schema events. It flags tracked type, required-field, and constraint changes as unknown. Complex schema shapes such as unions and external references can stop import with a clear error. Trace paths cover up to 12 hops. The graph stores trace metadata and test results, with no HTTP or Kafka message bodies.
+Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schema events. It flags tracked type, required-field, and constraint changes as unknown. This includes changes reached through local references in constraints such as `additionalProperties`. Complex schema shapes such as unions and external references can stop import with a clear error. Trace paths cover up to 12 hops. The graph stores trace metadata and test results, with no HTTP or Kafka message bodies.
 
 ## Troubleshooting
 

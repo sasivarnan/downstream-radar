@@ -54,6 +54,8 @@ class ContractInputsTest(unittest.TestCase):
             schema_fields({"$ref": "https://example.org/external.json"}, {})
         with self.assertRaisesRegex(InputError, "prefixItems"):
             schema_fields({"prefixItems": []}, {})
+        with self.assertRaisesRegex(InputError, "unresolved local reference"):
+            schema_fields({"additionalProperties": {"$ref": "#/$defs/missing"}}, {})
 
     def test_bundle_rejects_paths_outside_its_directory(self):
         with self.assertRaisesRegex(InputError, "inside the bundle"):

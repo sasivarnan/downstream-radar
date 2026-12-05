@@ -48,6 +48,7 @@ The HTTP example sends a real request to a local endpoint in each test run. Both
 | HTTP removes `/status` | One removed field | Checkout breaks, Support passes |
 | Kafka replay with its HTTP spans absent | Same removed field | Producer-to-consumer paths remain visible and are labeled partial |
 | Kafka changes `/currency` from string to integer | Type change | Unknown with `type changed`; strict gate blocks |
+| Kafka changes a type referenced from `additionalProperties` | Constraint change | Unknown with `additionalProperties changed`; strict gate blocks |
 | Tests refer to another build | Same removed field | Stale evidence; strict gate blocks |
 | Kafka restores `/currency` | No removed fields | No finding; gate passes |
 
@@ -57,6 +58,10 @@ For the HTTP case, oasdiff 1.42.0 reports `response-required-property-removed` o
 
     oasdiff breaking demo/http/before.json demo/http/after.json --format json
     python demo/review.py http --output build/http-review
+
+## See the PR gate on httpbin
+
+The [httpbin pilot](httpbin/README.md) runs a real service locally from two Git revisions of its response contract. It saves the graph, the HTTP traces, and the test evidence as GitHub Actions artifacts.
 
 ## Capture the trace again
 

@@ -1,0 +1,57 @@
+name: Review httpbin contract
+
+on:
+  pull_request:
+    paths:
+      - "demo/httpbin/**"
+      - "demo/contracts/httpbin_checks.py"
+      - "demo/trace_capture.py"
+      - "demo/review.py"
+      - "src/downstream_radar/**"
+      - ".github/workflows/httpbin-pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    env:
+      RELATE_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Relate and the test environment
+        run: |
+          mkdir -p "$RUNNER_TEMP/radar-bin"
+          curl -fsSLo "$RUNNER_TEMP/radar-bin/relate" https://github.com/relatedb/relate/releases/download/v1.5.0/relate-linux-amd64
+          (cd "$RUNNER_TEMP/radar-bin" && printf '%s  %s\n' fc4eec69a6bd1d6ece7a08fb058171d932aeee0ab4c53b6b8be194263a59dd1c relate | sha256sum --check)
+          chmod +x "$RUNNER_TEMP/radar-bin/relate"
+          echo "$RUNNER_TEMP/radar-bin" >> "$GITHUB_PATH"
+          python -m pip install '.[pytest]' -r demo/httpbin/requirements.txt
+      - name: Run both service snapshots and enforce the gate
+        env:
+          BASELINE_REF: ${{ github.event.pull_request.base.sha }}
+          CANDIDATE_REF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          python demo/review.py httpbin --output build/httpbin-review --enforce \
+            --baseline-ref "$BASELINE_REF" --candidate-ref "$CANDIDATE_REF" --run-id "$run_url"
+      - name: Publish the review summary
+        if: always()
+        run: |
+          if test -f build/httpbin-review/summary.md; then
+            cat build/httpbin-review/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: httpbin-contract-review
+          path: build/httpbin-review/
+          if-no-files-found: ignore

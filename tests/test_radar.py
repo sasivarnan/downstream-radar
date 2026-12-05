@@ -92,6 +92,28 @@ class EndToEndTest(unittest.TestCase):
             )
         )["data"]
 
+    def strict_check(self):
+        report = self.case / "report.json"
+        check = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "downstream_radar",
+                "check",
+                str(self.bundle),
+                "--database",
+                str(self.graph),
+                "--report",
+                str(report),
+                "--fail-on-unknown",
+            ],
+            env={**self.env, "RELATE_BIN": RELATE},
+            text=True,
+            capture_output=True,
+        )
+        self.assertTrue(report.is_file(), check.stderr)
+        return check, json.loads(report.read_text())
+
     def test_replay_and_restore_in_same_store(self):
         first = self.native_run()
         self.assertEqual(
@@ -254,26 +276,9 @@ class EndToEndTest(unittest.TestCase):
         candidate["properties"]["taxId"] = {"type": "string"}
         candidate["required"].append("taxId")
         (self.bundle / "after/event.json").write_text(json.dumps(candidate))
-        report = self.case / "report.json"
-        check = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "downstream_radar",
-                "check",
-                str(self.bundle),
-                "--database",
-                str(self.graph),
-                "--report",
-                str(report),
-                "--fail-on-unknown",
-            ],
-            env={**self.env, "RELATE_BIN": RELATE},
-            text=True,
-            capture_output=True,
-        )
+        check, report = self.strict_check()
         self.assertEqual(check.returncode, 1, check.stderr)
-        findings = json.loads(report.read_text())["impacts"]
+        findings = report["impacts"]
         self.assertEqual(
             {(row["field"], tuple(row["details"])) for row in findings},
             {
@@ -282,6 +287,34 @@ class EndToEndTest(unittest.TestCase):
             },
         )
         self.assertTrue(all(row["verdict"] == "unknown" for row in findings))
+
+    def test_strict_check_follows_references_in_constraints(self):
+        before = self.bundle / "before/event.json"
+        after = self.bundle / "after/event.json"
+        schema = json.loads(before.read_text())
+        schema["additionalProperties"] = {"$ref": "#/$defs/extra"}
+        schema["$defs"] = {
+            "extra": {"allOf": [{"$ref": "#/$defs/extraType"}]},
+            "extraType": {"type": "string"},
+        }
+        before.write_text(json.dumps(schema))
+        schema["$defs"]["extraType"]["type"] = "integer"
+        after.write_text(json.dumps(schema))
+
+        check, report = self.strict_check()
+        self.assertEqual(check.returncode, 1, check.stderr)
+        self.assertEqual(report["change_count"], 1)
+        self.assertEqual(
+            {(row["verdict"], tuple(row["details"])) for row in report["impacts"]},
+            {("unknown", ("additionalProperties changed",))},
+        )
+
+        schema["$defs"]["extraType"] = {"type": "string", "description": "Extra value"}
+        schema["$defs"]["unused"] = {"type": "boolean"}
+        after.write_text(json.dumps(schema))
+        check, report = self.strict_check()
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(report["change_count"], 0)
 
     def test_explanation_joins_test_proof_and_partial_kafka_path(self):
         trace_file = self.bundle / "invoice-trace.otlp.json"

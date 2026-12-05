@@ -16,6 +16,7 @@ from downstream_radar.test_runs import merge_test_runs
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOTS = {"baseline": "before", "candidate": "after"}
+FIXTURES = {"invoice": "invoices", "http": "http", "httpbin": "httpbin"}
 
 
 def git_output(*arguments):
@@ -25,7 +26,7 @@ def git_output(*arguments):
     return result.stdout
 
 
-def use_git_snapshots(bundle, refs):
+def use_git_snapshots(bundle, case, refs):
     revisions = {}
     for snapshot, reference in refs.items():
         revision = (
@@ -34,12 +35,17 @@ def use_git_snapshots(bundle, refs):
             .strip()
         )
         fixture = SNAPSHOTS[snapshot]
-        for source, destination in (
-            ("after/event.json", f"{fixture}/event.json"),
-            ("payloads/after.json", f"payloads/{fixture}.json"),
-        ):
+        files = (
+            (("openapi.yaml", f"{fixture}.yaml"),)
+            if case == "httpbin"
+            else (
+                ("after/event.json", f"{fixture}/event.json"),
+                ("payloads/after.json", f"payloads/{fixture}.json"),
+            )
+        )
+        for source, destination in files:
             (bundle / destination).write_bytes(
-                git_output("show", f"{revision}:demo/invoices/{source}")
+                git_output("show", f"{revision}:demo/{FIXTURES[case]}/{source}")
             )
         revisions[snapshot] = revision
     return revisions
@@ -82,7 +88,11 @@ def run_tests(bundle, name, snapshot, revision, run_id, output):
             str(output),
         ],
         cwd=ROOT,
-        env={**os.environ, "RADAR_TEST_BUNDLE": str(bundle), "RADAR_TEST_SNAPSHOT": snapshot},
+        env={
+            **os.environ,
+            "RADAR_TEST_BUNDLE": str(bundle),
+            "RADAR_TEST_SNAPSHOT": snapshot,
+        },
         capture_output=True,
         text=True,
         check=False,
@@ -95,11 +105,13 @@ def run_tests(bundle, name, snapshot, revision, run_id, output):
 
 def review(args, work):
     bundle_path = work / "bundle"
-    shutil.copytree(ROOT / "demo" / ("invoices" if args.case == "invoice" else "http"), bundle_path)
+    shutil.copytree(ROOT / "demo" / FIXTURES[args.case], bundle_path)
     bundle = Bundle(bundle_path)
     revisions = (
         use_git_snapshots(
-            bundle_path, {"baseline": args.baseline_ref, "candidate": args.candidate_ref}
+            bundle_path,
+            args.case,
+            {"baseline": args.baseline_ref, "candidate": args.candidate_ref},
         )
         if args.baseline_ref
         else use_fixture_snapshots(bundle)
@@ -115,6 +127,11 @@ def review(args, work):
         outputs[snapshot] = output
         shutil.copyfile(output, args.output / output.name)
     write_json(bundle_path / bundle.manifest["test_results"], merge_test_runs(**outputs))
+    if args.case == "httpbin":
+        for snapshot in SNAPSHOTS:
+            shutil.copyfile(
+                bundle_path / f"{snapshot}.otlp.json", args.output / f"{snapshot}.otlp.json"
+            )
 
     os.environ.update(
         {
@@ -152,20 +169,20 @@ def review(args, work):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Run the invoice or HTTP example with pytest evidence."
-    )
-    parser.add_argument("case", choices=("invoice", "http"))
+    parser = argparse.ArgumentParser(description="Run a contract review with pytest evidence.")
+    parser.add_argument("case", choices=FIXTURES)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline-ref")
     parser.add_argument("--candidate-ref")
     parser.add_argument("--run-id", default="local-example")
     parser.add_argument("--enforce", action="store_true")
     args = parser.parse_args()
-    if bool(args.baseline_ref) != bool(args.candidate_ref) or (
-        args.baseline_ref and args.case != "invoice"
-    ):
-        parser.error("Git review requires both refs and the invoice example")
+    if bool(args.baseline_ref) != bool(args.candidate_ref):
+        parser.error("Git review requires both refs")
+    if args.baseline_ref and args.case == "http":
+        parser.error("Git review is available for invoice and httpbin")
+    if not args.baseline_ref and args.case == "httpbin":
+        parser.error("httpbin requires baseline and candidate Git refs")
     args.output = args.output.resolve()
     try:
         args.output.mkdir(parents=True, exist_ok=True)

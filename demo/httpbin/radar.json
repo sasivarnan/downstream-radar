@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "httpbin pull request pilot",
+  "baseline": {"openapi": [{"service": "httpbin", "spec": "before.yaml"}]},
+  "candidate": {"openapi": [{"service": "httpbin", "spec": "after.yaml"}]},
+  "traces": ["baseline.otlp.json"],
+  "test_results": "test-results.json"
+}

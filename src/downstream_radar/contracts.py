@@ -22,11 +22,10 @@ from .documents import (
 
 HTTP_METHODS = frozenset("get put post delete options head patch trace".split())
 HTTP_RESPONSE_CODE = re.compile(r"[1-5](?:[0-9]{2}|XX)|default")
-SCHEMA_STRUCTURE = frozenset(
+SCHEMA_DEFINITIONS = frozenset({"$defs", "definitions"})
+SCHEMA_STRUCTURE = SCHEMA_DEFINITIONS | frozenset(
     {
         "$ref",
-        "$defs",
-        "definitions",
         "properties",
         "items",
         "allOf",
@@ -46,6 +45,23 @@ SCHEMA_ANNOTATIONS = frozenset(
         "xml",
     }
 )
+SCHEMA_KEYWORDS = frozenset(
+    {
+        "additionalProperties",
+        "contains",
+        "contentSchema",
+        "else",
+        "if",
+        "items",
+        "not",
+        "propertyNames",
+        "then",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+SCHEMA_MAP_KEYWORDS = frozenset({"dependentSchemas", "patternProperties", "properties"})
+SCHEMA_ARRAY_KEYWORDS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
 
 
 @dataclass(frozen=True)
@@ -123,6 +139,45 @@ def resolve_openapi_reference(value: object, document: JsonObject) -> object:
     return value
 
 
+def constraint_schema(value: object, document: object, ancestors: frozenset[int]) -> object:
+    if isinstance(value, bool):
+        return value
+
+    schema = object_value(value, "constraint schema")
+    if id(schema) in ancestors:
+        raise InputError("recursive constraint schemas are unsupported")
+    if "$id" in schema and schema is not document:
+        raise InputError("nested schema IDs are unsupported")
+    if "$dynamicRef" in schema:
+        raise InputError("unsupported keyword $dynamicRef in constraint schema")
+
+    lineage = ancestors | {id(schema)}
+    return {
+        keyword: constraint_value(keyword, child, document, lineage)
+        for keyword, child in schema.items()
+        if keyword not in SCHEMA_ANNOTATIONS | SCHEMA_DEFINITIONS and not keyword.startswith("x-")
+    }
+
+
+def constraint_value(
+    keyword: str, value: object, document: object, ancestors: frozenset[int]
+) -> object:
+    if keyword == "$ref":
+        return constraint_schema(reference_target(value, document), document, ancestors)
+    if keyword in SCHEMA_KEYWORDS:
+        return constraint_schema(value, document, ancestors)
+    if keyword in SCHEMA_MAP_KEYWORDS:
+        return {
+            name: constraint_schema(child, document, ancestors)
+            for name, child in object_value(value, keyword).items()
+        }
+    if keyword in SCHEMA_ARRAY_KEYWORDS:
+        return [
+            constraint_schema(child, document, ancestors) for child in array_value(value, keyword)
+        ]
+    return value
+
+
 class SchemaInventory:
     def __init__(self) -> None:
         self.fields: set[str] = set()
@@ -151,7 +206,8 @@ class SchemaInventory:
             if keyword not in SCHEMA_STRUCTURE | SCHEMA_ANNOTATIONS and not keyword.startswith(
                 "x-"
             ):
-                self.constraints[path][keyword].add(fingerprint(value))
+                resolved = constraint_value(keyword, value, document, lineage)
+                self.constraints[path][keyword].add(fingerprint(resolved))
         for name in array_value(schema.get("required", []), f"{source}.required"):
             if not isinstance(name, str):
                 raise InputError(f"{source}.required: expected property names")
