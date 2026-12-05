@@ -1,73 +1,87 @@
 # Downstream Radar
 
-Plan, review, and roll out changes to HTTP APIs and Kafka events. Downstream Radar is a Relate extension that connects contract changes to downstream services, owners, traces, and consumer tests. Use it to catch breaking changes in CI and check whether a field is ready to retire.
+Downstream Radar helps teams ship changes across microservices. It shows which services use an HTTP API or Kafka event, which consumer tests fail after a change, and which consumers are ready for a migration.
 
-Follow the setup below to check your own contracts, or start with the [runnable examples](demo/README.md).
+Radar is a Relate extension. It combines OpenAPI and Kafka schemas, OpenTelemetry traces, and consumer test results in a graph. You can follow a request or event to the affected service and see the test behind each result.
+
+[Try the examples](demo/README.md) or [run a check on your own contracts](#check-your-own-change).
 
 ## Use cases
 
-- **Coding agents.** Look up the contract, field, and known consumers before editing. Use the owner and test evidence to plan changes across services, then rerun the check. An unknown result shows where more evidence is needed.
-- **CI and pull requests.** Run the check on the base and proposed versions. Make the check required in your branch rules. A verified break blocks the merge. Strict mode also blocks changed contracts with missing, stale, or ambiguous evidence and changes outside the current check.
-- **Pre-commit checks.** Use the same command locally to catch problems earlier. Put it after the step that builds the bundle and reruns tests for the staged changes. A local hook gives fast feedback, and a required CI check enforces the rule for the team.
-- **API and platform reviews.** Use the trace path to find the caller, Kafka publisher, and consumers involved. Share the report so reviewers can see the field, test, and run that support a decision.
-- **Migrations.** Track consumers through a field replacement. Check the removal against both builds and see which consumers are ready, which are blocked, and which still need coverage or owner approval.
+- **Coding agents.** Before editing a shared contract, look up the field, known consumers, and owners. Use the reports and test results to plan the edit. Rerun the check after changing the code.
+- **CI and pull requests.** Compare the base and proposed builds. Make the CI job a required check to block merges with a verified break. Use `--fail-on-unknown` to also block changes when Radar lacks enough evidence.
+- **Pre-commit checks.** Build the bundle and run the consumer tests for the staged changes. Run the same check locally for fast feedback before committing.
+- **API and platform reviews.** Follow a trace to the HTTP caller or Kafka consumer. Share the report so reviewers can see the affected field and the test that explains the result.
+- **Field migrations.** Track each consumer as it moves to a replacement field. Before removing the old field, check which consumers pass, which break, and which need a test or owner approval.
 
 ## Install
 
-Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. On Linux x86-64, install the Python CLI and the pinned Relate extension from the [v0.3.1 release](https://github.com/sasivarnan/downstream-radar/releases/tag/v0.3.1).
+Use Python 3.10 or later. Install [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) and make sure `relate` is on your `PATH`.
 
-    python3 -m venv .venv
-    . .venv/bin/activate
-    python -m pip install https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream_radar-0.3.1-py3-none-any.whl
-    relate extension install downstream-radar --github sasivarnan/downstream-radar@v0.3.1
+### Build from source
 
-To build from source, run these commands from the repository root.
+Use a clone of this repository to run the examples, track contract history, check migrations, or use the reusable GitHub Action. Run these commands from the repository root.
 
-    python3 -m venv .venv
-    . .venv/bin/activate
-    python -m pip install .
-    downstream-radar package build/extension
-    relate extension check build/extension
-    relate extension install downstream-radar --from build/extension
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+downstream-radar package build/extension
+relate extension check build/extension
+relate extension install downstream-radar --from build/extension
+```
 
-Keep the virtual environment active when you run the extension.
+Keep the virtual environment active when using the extension. Run `relate extension list` to check the install. The build is tested on Linux with Relate 1.5.0 and Python 3.10 and 3.12.
 
-The build is tested on Linux with Relate 1.5.0 and Python 3.10 and 3.12. Run `relate extension list` to confirm the install.
+### Install the v0.3.1 release
 
-Use the source install for contract history, migration tracking, and the reusable action in this checkout.
+On Linux x86-64, install the published CLI and extension from the [v0.3.1 release](https://github.com/sasivarnan/downstream-radar/releases/tag/v0.3.1).
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream_radar-0.3.1-py3-none-any.whl
+relate extension install downstream-radar --github sasivarnan/downstream-radar@v0.3.1
+```
 
 ## Try a contract check
 
-From a checkout of this repository, run the invoice example with its included schemas, trace, and test results.
+From the repository root, run the invoice example. It includes both schemas, a saved trace, and test results.
 
 ```sh
 downstream-radar check demo/invoices --fail-on-unknown \
   --database build/invoice-example/impact.rl --report build/invoice-example/report.json
 ```
 
-The check exits `1` because Ledger's test fails when `currency` is removed. It still saves the report and graph. Read the report to see why Notifications passes and why Audit needs a candidate test.
+The check exits `1` because Ledger's test fails when the proposed event removes `currency`. It still saves the graph and report. Use `explain` to see why Notifications passes and why Audit still needs a test against the proposed build.
 
 ```sh
 downstream-radar explain build/invoice-example/impact.rl --report build/invoice-example/report.json
 ```
 
-To rerun the tests, restore the field, or review an HTTP API change, see the [examples guide](demo/README.md).
+To rerun the tests, restore the field, or check an HTTP response, follow the [examples guide](demo/README.md).
 
 ## Check your own change
 
-Prepare a bundle with your base and proposed contracts. Attach your consumer test results and, if available, an OpenTelemetry trace. Run the check.
+Put the current and proposed contracts in a [bundle](#bundle-format). Add consumer test results from both builds and an OpenTelemetry trace if you have one.
 
-    downstream-radar validate ./bundle
-    downstream-radar check ./bundle --fail-on-unknown
-    downstream-radar explain build/radar/impact.rl --report build/radar/report.json
+```sh
+downstream-radar validate ./bundle
+downstream-radar check ./bundle --fail-on-unknown
+downstream-radar explain build/radar/impact.rl --report build/radar/report.json
+```
 
-`check` saves the graph and JSON report before it applies the gate. It exits **0** when the gate passes, **1** when it blocks, or **2** when an input or command fails. For automation, use `explain --format json`. For a PR job summary, use `explain --format markdown`.
+`check` saves the graph and JSON report before it decides whether to block the change. It exits `0` if the check passes, `1` if it blocks the change, or `2` if the input or command fails. Use `explain --format json` in scripts and `explain --format markdown` for a pull request summary.
 
-The example workflow compares the invoice contract at the base and head Git revisions. To use it in your repo, replace the invoice paths and review command with the steps that build your bundle, run your tests, and call `downstream-radar check`. [GitHub Actions example](examples/github-actions/radar-pr.yml)
+| Result | Meaning |
+| --- | --- |
+| **Breaks** | A consumer test passes on the current build and fails on the proposed build because the field is missing. |
+| **Passes** | The supplied, current tests for this consumer pass on both builds. |
+| **Unknown** | Radar cannot verify the change. The report gives a reason, such as a missing test, stale results, a removed endpoint, or a type change. |
 
 ### Run the reusable GitHub Action
 
-Prepare your bundle in an earlier step. The action installs a pinned Relate CLI on Linux x86-64, runs the check, and publishes the findings in the job summary. Replace `<commit-sha>` with a published commit that contains the action. From a Downstream Radar checkout, use `./.github/actions/check`.
+Build the bundle in an earlier workflow step. The action installs a pinned version of Relate on Linux x86-64, runs the check, and writes a job summary. Replace `<commit-sha>` with a published commit that contains the action. If your workflow runs from a Downstream Radar checkout, use `./.github/actions/check`.
 
 ```yaml
 - id: radar
@@ -85,19 +99,21 @@ Prepare your bundle in an earlier step. The action installs a pinned Relate CLI 
       ${{ steps.radar.outputs.summary }}
 ```
 
-The action blocks verified breaks by default. Set `fail-on-unknown` to also block gaps in evidence. Make the job a required check to enforce the result at merge time. You can optionally give the action a local `.rl` path through `database` to add to an existing store. [Action inputs and outputs](.github/actions/check/action.yml)
+The action blocks verified breaks by default. Set `fail-on-unknown` to block unknown results as well. Make the job a required check to enforce the result at merge time. Set `database` to a local `.rl` path to add the result to an existing graph. [Action inputs and outputs](.github/actions/check/action.yml)
 
-To use [pre-commit](https://pre-commit.com/), add a local hook with `entry: downstream-radar check build/contract-review --fail-on-unknown`, `language: system`, and `pass_filenames: false`. Set the entry to your bundle-building script if the hook also needs to prepare the contracts and rerun tests.
+The [example workflow](examples/github-actions/radar-pr.yml) compares the invoice contract at the base and head commits. To use it in your own repository, replace the example steps with commands that build your bundle, run your tests, and call `downstream-radar check`.
 
-| Result | Meaning |
-| --- | --- |
-| **Breaks** | A test passes on the base version and fails on the proposed version because the field is missing. |
-| **Passes** | All current tests supplied for this consumer pass on both versions. |
-| **Unknown** | The available evidence cannot verify this change. The report gives a reason, such as a missing test, stale evidence, a removed endpoint, or an unsupported type change. |
+For [pre-commit](https://pre-commit.com/), add a local hook with the fields below. If the hook also needs to prepare the bundle and run the tests, set `entry` to a script that does those steps before calling Radar.
+
+```yaml
+entry: downstream-radar check build/contract-review --fail-on-unknown
+language: system
+pass_filenames: false
+```
 
 ## Export test results with pytest
 
-Install the pytest extra with `python -m pip install '.[pytest]'`. Mark a consumer test with its service and contract. Use `require_field` for fields the consumer needs. A regular test failure still appears in the report. A missing-field assertion also tells Radar which field caused the failure.
+Install the pytest extra with `python -m pip install '.[pytest]'`. Mark each test with the consumer service and the contract it uses. Use `require_field` for a field the consumer needs. A regular test failure appears in the report. A failed `require_field` assertion also identifies the missing field.
 
 ```python
 import pytest
@@ -112,26 +128,26 @@ def test_storefront_reads_price(product_response):
     require_field(product_response, "/price")
 ```
 
-Run the same tests against each build. Set `BASE_SHA`, `HEAD_SHA`, and `TEST_RUN_URL` to the real revision and run IDs. Keep your normal test setup responsible for selecting the build or endpoint.
+Run the same tests against each build. Set `BASE_SHA` and `HEAD_SHA` to the tested revisions. Set `TEST_RUN_URL` to the test run ID or URL. Use your normal test setup to choose the build or endpoint.
 
-    pytest -p downstream_radar.pytest_plugin tests/contracts \
-      --radar-bundle ./bundle --radar-snapshot baseline --radar-revision "$BASE_SHA" \
-      --radar-run-id "$TEST_RUN_URL" --radar-output build/baseline-tests.json
+```sh
+pytest -p downstream_radar.pytest_plugin tests/contracts \
+  --radar-bundle ./bundle --radar-snapshot baseline --radar-revision "$BASE_SHA" \
+  --radar-run-id "$TEST_RUN_URL" --radar-output build/baseline-tests.json
 
-    pytest -p downstream_radar.pytest_plugin tests/contracts \
-      --radar-bundle ./bundle --radar-snapshot candidate --radar-revision "$HEAD_SHA" \
-      --radar-run-id "$TEST_RUN_URL" --radar-output build/candidate-tests.json
+pytest -p downstream_radar.pytest_plugin tests/contracts \
+  --radar-bundle ./bundle --radar-snapshot candidate --radar-revision "$HEAD_SHA" \
+  --radar-run-id "$TEST_RUN_URL" --radar-output build/candidate-tests.json
 
-    downstream-radar evidence build/baseline-tests.json build/candidate-tests.json \
-      --output ./bundle/test-results.json
+downstream-radar evidence build/baseline-tests.json build/candidate-tests.json \
+  --output ./bundle/test-results.json
+```
 
-A failing assertion still writes evidence. Set each snapshot's `revision` in `radar.json` to require matching test revisions. The graph stores both revisions, test run IDs, and schema fingerprints.
+Failed assertions still write test results. Set `revision` for both versions in `radar.json` to require matching test revisions. Radar saves the revisions, test run IDs, and schema fingerprints in the graph.
 
 ## Bundle format
 
-A bundle is a folder with a version 1 `radar.json`. Use paths relative to the bundle.
-
-For a first check, save this as `bundle/radar.json` and put the two OpenAPI files at the paths shown.
+A bundle is a folder with a version 1 `radar.json`. Use paths relative to that folder. For a first check, save this as `bundle/radar.json` and put both OpenAPI files next to it.
 
 ```json
 {
@@ -141,22 +157,22 @@ For a first check, save this as `bundle/radar.json` and put the two OpenAPI file
 }
 ```
 
-This detects changes in the supported schema fields. Add traces to see observed consumers and test results to verify which consumers break.
+The schema files tell Radar what changed. Add traces to see which services used the contract. Add results from both builds to check whether a change breaks those services.
 
 | Field | What to put in it |
 | --- | --- |
-| `baseline`, `candidate` | `openapi` entries with `service` and `spec`, or Kafka `events` with `cluster`, `topic`, `event`, and `schema`. Set optional `revision` to pin test evidence to a commit or build ID. Use an empty array when a snapshot has no contracts. |
-| `traces` | Optional OTLP exports in JSON or JSONL. Each trace resource needs `service.name`. |
-| `trace_snapshot` | Defaults to `baseline`. Use `candidate` for traces captured from the proposed build. |
-| `test_results` | Path to the merged pytest evidence. You can also supply the same JSON from another tool using `downstream-radar fingerprints ./bundle`. |
+| `baseline`, `candidate` | The current and proposed contracts. For `openapi`, set `service` and `spec`. For Kafka `events`, set `cluster`, `topic`, `event`, and `schema`. Use an empty array when a version has no contracts. Set `revision` to require that tests match a commit or build ID. |
+| `traces` | Optional OpenTelemetry Protocol (OTLP) exports in JSON or JSONL. Each trace resource needs `service.name`. |
+| `trace_snapshot` | Set to `candidate` for traces from the proposed build. The default is `baseline`. |
+| `test_results` | Path to the merged test results. To supply results from another tool, use `downstream-radar fingerprints ./bundle` to get the schema fingerprints for the evidence file. |
 | `name` | Optional name for this comparison. |
-| `catalog` | Optional workspace, record timestamp, and contract or service owners for history and migration tracking. |
+| `catalog` | Optional workspace, timestamp, and owner information for contract history and migrations. |
 
-HTTP traces use method, route, status, and caller span. Kafka traces use the topic and producer-to-consumer span links. Use `radar.kafka.cluster`, `radar.event.name`, or `radar.http.response.media_type` when a trace could match more than one contract. See the [invoice bundle](demo/invoices/radar.json) and [HTTP bundle](demo/http/radar.json).
+Radar matches HTTP traces using the method, route, status, and caller span. It matches Kafka traces using the topic and links between producer and consumer spans. If a trace can match multiple contracts, use `radar.kafka.cluster`, `radar.event.name`, or `radar.http.response.media_type` to identify the contract. [Kafka bundle](demo/invoices/radar.json) · [HTTP bundle](demo/http/radar.json)
 
 ## Track a contract over time
 
-Add a `catalog` object to `radar.json`. Use the same workspace and contract key across repositories and keep service names unique within the workspace. Set `recorded_at` once per comparison so retries of the same bundle use the same identity. Contract and service owner entries can include a repository.
+Add `catalog` to `radar.json`. Use the same workspace and contract key in every repository that tracks the contract. Give each service a unique name within that workspace. Reuse the same `recorded_at` if you retry a comparison. You can give each service or contract owner a repository link.
 
 ```json
 {
@@ -174,50 +190,52 @@ Add a `catalog` object to `radar.json`. Use the same workspace and contract key 
 }
 ```
 
-Run each check with the same `--database` path to keep its history. A comparison can use identical baseline and candidate schemas to record dependencies before there is a proposed change. For CI, restore the previous store before the check and save the resulting store afterward. Serialize jobs that publish the shared copy so one run cannot replace another run's history.
+Use the same `--database` path on each run to keep the history. Use identical contract versions when you want to record dependencies before making a change. In CI, restore the graph before the check and save it afterward. Run publishing jobs one at a time so one job cannot overwrite another job's history.
 
 ```sh
 downstream-radar history build/radar/impact.rl --workspace payments \
   --contract 'kafka:demo/invoice.created#InvoiceCreated' --field /currency
 ```
 
-History shows known consumers, owners, the latest observed trace timestamps, and test results with their revisions and run IDs. The field filter selects comparisons that contain that field. Consumer observations are at contract level. Use `--format json` to pass this data to a coding agent or another tool.
+History shows known consumers, owners, the latest trace timestamps, and test results with revisions and run IDs. The field filter selects comparisons that mention that field. A trace shows that a service used the contract. A consumer test can show that it needs a specific field. Use `--format json` for coding agents or other tools.
 
 ### Share history across CI runs
 
-Use an S3 object as the shared store for bundles with a `catalog`. A check downloads the graph, adds the comparison in a local copy, and keeps that copy alongside the review report. A read-only check leaves the shared object alone.
+Use an S3 object to share the graph for bundles with a `catalog`. Radar downloads the graph, adds the comparison to a local copy, and saves that copy beside the report. By default, the check leaves the S3 object unchanged.
 
 ```sh
 python -m pip install '.[s3]'
 downstream-radar check ./bundle --history s3://company-radar/payments/history.rl --fail-on-unknown
 ```
 
-The GitHub Action takes the same URI through `history`. In a trusted publishing job, add `--publish-history` or set the action's `publish-history` to `"true"`. Use `--initialize-history` or `initialize-history: "true"` for the first trusted run only. A missing object otherwise fails the check. Publishing uses the version observed during download. If a newer graph has been published, the stale job fails. Rerun it to start from the latest graph. The check also records blocked comparisons when publishing is enabled.
+For the GitHub Action, pass the same URI through `history`. Use `--publish-history` or set `publish-history: "true"` in a trusted job to upload the updated graph. The first trusted run can create a missing object using `--initialize-history` or `initialize-history: "true"`. Other runs require the object to exist.
 
-Give PR jobs read-only access to the exact history object and grant write access to the trusted publishing job. Use S3 Versioning if your team needs to recover an older graph. Keep the bucket private and limit artifact access to the people who can see the underlying service names, traces, and test evidence. [GitHub Actions setup](examples/github-actions/httpbin-shared-history.yml)
+Publishing fails if another job updated the graph after this job downloaded it. Rerun the job to start from the latest copy. When publishing is enabled, the graph also records comparisons that block a change.
+
+Give pull request jobs read-only access to the history object. Grant write access to the trusted publishing job. Enable S3 Versioning if you need to restore older copies. Keep the bucket private and limit access to artifacts that contain service names, traces, and test results. [GitHub Actions setup](examples/github-actions/httpbin-shared-history.yml)
 
 ## Check a field migration
 
-Use a [migration plan](demo/migration-plan.json) to name the contract, the field to retire, its replacement, and any expected consumers. Run a trial comparison with the old field removed and the replacement available in both builds. Save the resulting report and check its readiness.
+Use a [migration plan](demo/migration-plan.json) to name the contract, the old field, the replacement, and any expected consumers. Keep the replacement in both builds. Remove the old field from the proposed version and run a comparison. Use the saved report to check whether consumers can handle the removal.
 
 ```sh
 downstream-radar migration build/radar/impact.rl ./migration-plan.json \
   --report build/radar/report.json --enforce
 ```
 
-The command uses the selected comparison and consumers known by that point in history. A verified break blocks retirement. Passing tests need matching build revisions and run IDs. A consumer with missing tests can receive an approval recorded in the plan with `consumer`, `comparison_id`, `approved_by`, and `reason`. The recorded owner must match `approved_by`. Protect ownership and approval files with your repository's required review rules. Approval applies only to that comparison and cannot clear a verified break.
+Radar checks the selected comparison and the consumers known at that point in history. A verified break blocks retirement. Passing tests need matching build revisions and run IDs. If a consumer lacks tests, its recorded owner can approve that comparison. Record `consumer`, `comparison_id`, `approved_by`, and `reason` in the plan. Use required reviews to protect the ownership and approval files. Approval only applies to the selected comparison and cannot clear a verified break.
 
-Readiness describes the evidence for this proposed removal. Passing tests can show that a consumer works without the old field. To verify that a consumer reads the replacement, assert that behavior in its test. [Runnable migration example](demo/README.md#track-a-field-migration)
+A passing test shows that the tested behavior works without the old field. To verify that a consumer reads the replacement, add a test for that behavior. [Runnable migration example](demo/README.md#track-a-field-migration)
 
 ## How it uses Relate
 
-Relate stores each comparison in a **single local .rl file** so reviewers and agents can reuse the result after CI finishes. Cypher connects each field to its consumer, tests, and trace. The report includes Kafka-only paths when a producer span is present and labels partial paths when context is missing.
+Radar stores comparisons in a local Relate `.rl` file. It uses Cypher to connect changes with consumers, tests, and traces. Reviewers and coding agents can read the graph after CI finishes. Radar can show a Kafka-only path when the trace has a producer span. It labels a path as partial when it lacks earlier context.
 
 ```mermaid
 flowchart LR
-    schemas["Base and proposed schemas"] --> radar["Downstream Radar"]
+    schemas["Current and proposed schemas"] --> radar["Downstream Radar"]
     tests["Consumer test results"] --> radar
-    traces["Optional OpenTelemetry trace"] --> radar
+    traces["Optional OpenTelemetry traces"] --> radar
     radar --> rl_store["Relate graph (.rl)"]
     radar --> report["JSON report"]
     rl_store --> explain["Explain findings"]
@@ -225,27 +243,27 @@ flowchart LR
     report --> gate["CI gate"]
 ```
 
-    downstream-radar explain build/radar/impact.rl --report build/radar/report.json --format json
-
-Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schema events. It flags tracked type, required-field, and constraint changes as unknown. This includes changes reached through local references in constraints such as `additionalProperties`. Complex schema shapes such as unions and external references can stop import with a clear error. Trace paths cover up to 12 hops. The graph stores trace metadata and test results, with no HTTP or Kafka message bodies.
+Radar verifies removed fields in OpenAPI 3.1 JSON responses and Kafka JSON Schema events. It reports tracked type, required-field, and constraint changes as unknown. This includes changes inside local references used by constraints such as `additionalProperties`. Unsupported schema shapes, such as unions and external references, can stop the import with an error. Trace paths cover up to 12 hops. The graph stores trace metadata and test results and omits HTTP and Kafka message bodies.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Relate reports `no installed action` | Check `relate extension list` in the same shell. Reinstall from `build/extension` if Downstream Radar is missing. |
-| The extension reports a missing Python dependency | Activate the virtual environment and run `python -m pip install .`. Relate uses `python3` from PATH. |
-| `explain` reports that the comparison was not found | Pass the graph and report from the same run. |
-| The result is unknown because test evidence is stale | Rerun the tests against both builds. Check that the revisions and schema fingerprints in the test results match the bundle. |
+| Relate reports `no installed action` | Run `relate extension list` in the same shell. If Radar is missing, install it from `build/extension`. |
+| The extension cannot find a Python dependency | Activate the virtual environment and run `python -m pip install .`. Relate uses `python3` from `PATH`. |
+| `explain` cannot find the comparison | Use the graph and report from the same run. |
+| The report says the test evidence is stale | Rerun the tests against both builds. Check that the test revisions and schema fingerprints match the bundle. |
 
 ## Development
 
-    python -m pip install -e '.[dev]'
-    ruff check .
-    ruff format --check .
-    mypy
-    python -m unittest discover -s tests -v
-    python -m build
-    downstream-radar package build/extension --archive build/downstream-radar.tar.gz
+```sh
+python -m pip install -e '.[dev]'
+ruff check .
+ruff format --check .
+mypy
+python -m unittest discover -s tests -v
+python -m build
+downstream-radar package build/extension --archive build/downstream-radar.tar.gz
+```
 
 OpenAI Codex assisted with implementation, tests, and docs.

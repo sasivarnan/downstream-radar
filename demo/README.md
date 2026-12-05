@@ -1,10 +1,12 @@
 # Downstream Radar examples
 
-Use these examples to review Kafka and HTTP changes, track a field migration, or run a check in GitHub Actions. Each review saves a Relate graph you can inspect after the check finishes.
+Run these examples to check a Kafka event or HTTP response, review a pull request, or see if consumers are ready for a field removal. Each run saves a report and a Relate graph that you can inspect later.
 
 ## Replay a Kafka event change
 
-A Checkout HTTP request reaches Billing, which publishes `invoice.created` to Kafka. Ledger, Notifications, and Audit observe the event under separate consumer groups. The candidate removes `currency`. Ledger's test breaks, Notifications' test passes, and Audit stays unknown because it has no candidate test.
+Checkout calls Billing over HTTP. Billing publishes `invoice.created` to Kafka. Ledger, Notifications, and Audit receive the event in separate consumer groups.
+
+The proposed version removes `currency`. Ledger's test fails because it reads that field. Notifications passes. Audit has no test against the proposed version, so its result is unknown.
 
 ```mermaid
 flowchart TB
@@ -12,80 +14,91 @@ flowchart TB
     billing -->|"Publishes"| event["Kafka topic invoice.created"]
     event --> ledger["Ledger<br/>BREAKS · requires currency"]
     event --> notifications["Notifications<br/>PASSES · reads invoiceId"]
-    event --> audit["Audit<br/>UNKNOWN · no candidate test"]
+    event --> audit["Audit<br/>UNKNOWN · no test for the proposed build"]
 ```
 
-See the contract diff, the trace through Relate, and the gate before and after the fix. [Download the walkthrough](https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream-radar-demo.mp4)
+The release walkthrough shows the contract change, the trace, and the check before and after the fix. [Download the walkthrough](https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream-radar-demo.mp4)
 
-Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. Run these commands from the repository root. The replay uses a saved trace and runs the consumer tests locally. It needs no Kafka broker or credentials.
+Use Python 3.10 or later and put [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on your `PATH`. Run these commands from the repository root. The example uses a saved trace and runs the tests locally, so you can run it without a Kafka broker or credentials.
 
-    python3 -m venv .venv
-    . .venv/bin/activate
-    python -m pip install '.[pytest]'
-    python demo/review.py invoice --output build/invoice-review
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install '.[pytest]'
+python demo/review.py invoice --output build/invoice-review
+```
 
-Open `build/invoice-review/summary.md` to see each outcome beside its trace path and test evidence. The same folder contains `impact.rl`, `report.json`, and the baseline and candidate test results.
+Open `build/invoice-review/summary.md` to see each result with its trace path and test. The folder also contains `impact.rl`, `report.json`, and the test results for both builds.
 
 ## Inspect the saved graph
 
-The repo includes a [single-file Relate graph](impact.rl) and its [JSON report](report.json). The graph holds the evidence, and the report selects the comparison to display.
+You can inspect the included graph without rerunning the example. Install the CLI, then run `explain` with the graph and the report. The report tells Radar which comparison to open. [Install the CLI](../README.md#build-from-source) · [Graph](impact.rl) · [JSON report](report.json)
 
-    downstream-radar explain demo/impact.rl --report demo/report.json
+```sh
+downstream-radar explain demo/impact.rl --report demo/report.json
+```
 
 ## Verify the gate
 
-The gate exits `1` for the breaking change. Restore the field and it exits `0`.
+The first command exits `1` because the removal breaks Ledger. The replay restores the field. The last command exits `0` on the restored version.
 
-    downstream-radar gate build/invoice-review/report.json
-    bash demo/replay.sh build/restored restore
-    downstream-radar gate build/restored/report.json
+```sh
+downstream-radar gate build/invoice-review/report.json
+bash demo/replay.sh build/restored restore
+downstream-radar gate build/restored/report.json
+```
 
 ## Review an HTTP response change
 
-    python demo/review.py http --output build/http-review
+Run this command from the same environment as the Kafka example. The consumer tests send real requests to a local HTTP endpoint.
 
-The HTTP example sends a real request to a local endpoint in each test run. Both examples save the test run JSON, the Relate graph, and a Markdown summary. Adding `--enforce` returns the strict gate status after saving the evidence.
+```sh
+python demo/review.py http --output build/http-review
+```
 
-| Reproducible case | Schema-only result | Downstream Radar result |
+Both examples save test results, a Relate graph, and a Markdown summary. Add `--enforce` to have the command return the strict check's exit code after saving the results.
+
+| Example | Schema change | Downstream Radar result |
 | --- | --- | --- |
 | Kafka removes `/currency` | One removed field | Ledger breaks, Notifications passes, Audit is unknown |
 | HTTP removes `/status` | One removed field | Checkout breaks, Support passes |
-| Kafka replay with its HTTP spans absent | Same removed field | Producer-to-consumer paths remain visible and are labeled partial |
-| Kafka changes `/currency` from string to integer | Type change | Unknown with `type changed`; strict gate blocks |
-| Kafka changes a type referenced from `additionalProperties` | Constraint change | Unknown with `additionalProperties changed`; strict gate blocks |
-| Tests refer to another build | Same removed field | Stale evidence; strict gate blocks |
-| Kafka restores `/currency` | No removed fields | No finding; gate passes |
+| Kafka replay has no HTTP spans | Same removed field | The producer-to-consumer path is visible and marked partial |
+| Kafka changes `/currency` from string to integer | Type change | Unknown because the type changed. The strict check blocks. |
+| Kafka changes a type inside `additionalProperties` | Constraint change | Unknown because the constraint changed. The strict check blocks. |
+| Tests refer to another build | Same removed field | Test results are stale. The strict check blocks. |
+| Kafka restores `/currency` | No removed fields | No findings. The check passes. |
 
-The schema-only column compares contract definitions. The assertions for these cases run in the project tests.
+The project tests cover these cases. For the HTTP example, oasdiff 1.42.0 reports `response-required-property-removed` on the `202` response. Radar also shows that Checkout's test fails and Support's test passes. [oasdiff 1.42.0](https://github.com/oasdiff/oasdiff/releases/tag/v1.42.0)
 
-For the HTTP case, oasdiff 1.42.0 reports `response-required-property-removed` on the `202` response. Radar shows that Checkout's test fails and Support's test passes. [oasdiff 1.42.0](https://github.com/oasdiff/oasdiff/releases/tag/v1.42.0)
-
-    oasdiff breaking demo/http/before.json demo/http/after.json --format json
-    python demo/review.py http --output build/http-review
+```sh
+oasdiff breaking demo/http/before.json demo/http/after.json --format json
+```
 
 ## Check a pull request in GitHub Actions
 
-The workflow starts httpbin locally and checks two Git revisions of its response contract. It saves the graph, HTTP traces, and consumer test results as GitHub Actions artifacts. [httpbin CI example](httpbin/README.md)
+The workflow runs httpbin locally and compares the response contract from two Git commits. Open the job summary to review the result, or download the graph, traces, and test results from the workflow artifacts. [httpbin CI example](httpbin/README.md)
 
 ## Track a field migration
 
-Install Downstream Radar and the Relate extension from this checkout. Run the complete walkthrough from the repository root.
+[Build and install from source](../README.md#build-from-source), then run the walkthrough from the repository root.
 
 ```sh
 bash demo/run-migration.sh
 ```
 
-1. **Open `trial.md` to follow the break.** Billing publishes `invoice.created` after Checkout calls the HTTP API. Follow the Kafka span to Ledger's failing `/currency` test. Notifications passes and Audit is unknown. Both the check and the retirement gate exit `1`.
-2. **Open `migrated.md` to see the fix.** Ledger reads the replacement `currencyCode` and Audit has a test. Both gates exit `0`. The second comparison keeps its own test revisions and run IDs.
-3. **Open `history.txt` to see both revisions.** The same `history.rl` file retains the earlier trace timestamps, owners, and current test results. Use the recorded comparison IDs to open either decision again.
+The script prints its output folder. Use the files there to follow the migration.
 
-The script prints its output folder and leaves the inputs, reports, and graph there for inspection.
+1. **Open `trial.md`.** Follow the trace to Ledger's failing `/currency` test. Notifications passes. Audit has no test for the proposed build. The contract check and the retirement check exit `1`.
+2. **Open `migrated.md`.** Ledger now reads `currencyCode`, and Audit has a test. The checks exit `0`. The new comparison saves its own build revisions and test run IDs.
+3. **Open `history.txt`.** Find both comparison IDs, owners, and trace timestamps. Both comparisons are in `history.rl`. Pass an ID to `explain --comparison-id` to open that comparison again.
 
-## Capture the trace again
+## Capture a new trace
 
-    python -m pip install '.[capture]'
-    docker compose -f demo/compose.yaml up -d --wait
-    python demo/capture.py --bootstrap 127.0.0.1:19092 --output build/invoice-trace.otlp.json
-    docker compose -f demo/compose.yaml down
+```sh
+python -m pip install '.[capture]'
+docker compose -f demo/compose.yaml up -d --wait
+python demo/capture.py --bootstrap 127.0.0.1:19092 --output build/invoice-trace.otlp.json
+docker compose -f demo/compose.yaml down
+```
 
-The capture program sends a local HTTP request, publishes a Kafka event with trace context, and waits for all three consumer groups. To compare using the new trace, copy it into your bundle and update `traces` in `radar.json` to point to it. The export contains span metadata, trace IDs, and links.
+The capture script sends a local HTTP request, publishes a Kafka event with trace context, and waits for all three consumer groups. To use the new trace in a check, copy it into your bundle and set `traces` in `radar.json` to its path. The export contains span metadata, trace IDs, and links.
