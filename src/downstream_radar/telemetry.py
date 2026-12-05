@@ -40,6 +40,7 @@ class Span:
     event: str
     consumer_group: str
     outcome: str
+    end_unix_nano: int = 0
 
     @property
     def operation(self) -> str:
@@ -106,6 +107,12 @@ def parse_span(service: str, data: JsonObject) -> Span:
     if kind in {"http-client", "http-server"} and not method:
         kind = "internal"
     status = object_value(data.get("status", {}), f"{key}.status")
+    end = data.get("endTimeUnixNano", 0)
+    end_unix_nano = (
+        int(end)
+        if type(end) is int or (isinstance(end, str) and re.fullmatch(r"[0-9]{1,19}", end))
+        else 0
+    )
     return Span(
         key=key,
         service=service,
@@ -123,6 +130,7 @@ def parse_span(service: str, data: JsonObject) -> Span:
             "messaging.consumer.group.name", attrs.get("messaging.kafka.consumer.group", "")
         ),
         outcome=str(status.get("code", "")),
+        end_unix_nano=end_unix_nano if 0 < end_unix_nano < 2**63 else 0,
     )
 
 

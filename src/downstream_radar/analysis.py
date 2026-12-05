@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal, cast
 
+from .catalog import Catalog, read_catalog
 from .contracts import Comparison, compare
 from .documents import Bundle, InputError, fingerprint, string_value
 from .evidence import ConsumerTest, read_consumer_tests
@@ -20,10 +21,16 @@ class Analysis:
     trace_snapshot: Literal["baseline", "candidate"]
     observations: tuple[Observation, ...]
     warnings: tuple[TraceWarning, ...]
+    catalog: Catalog | None = None
 
     @property
     def id(self) -> str:
-        return fingerprint({"graph_version": GRAPH_VERSION, **asdict(self)})
+        data = asdict(self)
+        if self.catalog is None:
+            del data["catalog"]
+            for span in data["spans"].values():
+                del span["end_unix_nano"]
+        return fingerprint({"graph_version": GRAPH_VERSION, **data})
 
 
 def analyze(bundle: Bundle) -> Analysis:
@@ -44,4 +51,5 @@ def analyze(bundle: Bundle) -> Analysis:
         cast(Literal["baseline", "candidate"], trace_snapshot),
         observations,
         warnings,
+        read_catalog(bundle, set(comparison.boundaries)),
     )

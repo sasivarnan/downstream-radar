@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from demo.consumer_contracts import require, run_case
+from demo.migration import prepare_bundle
 from downstream_radar.contracts import HttpResponse, compare
 from downstream_radar.documents import Bundle
 from downstream_radar.graph import query_text
@@ -114,6 +115,17 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue(report.is_file(), check.stderr)
         return check, json.loads(report.read_text())
 
+    def radar_json(self, *arguments, status=0):
+        run = subprocess.run(
+            [sys.executable, "-m", "downstream_radar", *arguments, "--format", "json"],
+            env={**self.env, "RELATE_BIN": RELATE},
+            check=False,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(run.returncode, status, run.stderr)
+        return json.loads(run.stdout)
+
     def test_replay_and_restore_in_same_store(self):
         first = self.native_run()
         self.assertEqual(
@@ -154,6 +166,141 @@ class EndToEndTest(unittest.TestCase):
         report.write_text(json.dumps(restored))
         self.assertEqual(subprocess.run(gate, capture_output=True).returncode, 0)
         self.assertEqual(proof, self.graph_query(query_text("verify"), first["comparison_id"]))
+
+    def test_history_and_migration_keep_prior_consumers_and_scope_approvals(self):
+        trial = self.case / "trial"
+        migrated = self.case / "migrated"
+        prepare_bundle(trial, migrated=False)
+        prepare_bundle(migrated, migrated=True)
+        self.bundle = trial
+        trial_report = self.native_run()
+        self.assertEqual(trial_report, self.native_run())
+        self.bundle = migrated
+        migrated_report = self.native_run()
+        plan = self.case / "migration.json"
+        document = json.loads((ROOT / "demo/migration-plan.json").read_text())
+
+        def readiness(identifier, expected_exit):
+            plan.write_text(json.dumps(document))
+            result = self.radar_json(
+                "migration",
+                str(self.graph),
+                str(plan),
+                "--comparison-id",
+                identifier,
+                "--enforce",
+                status=expected_exit,
+            )
+            return result["ready"], {row["consumer"]: row["status"] for row in result["consumers"]}
+
+        history = self.radar_json(
+            "history",
+            str(self.graph),
+            "--workspace",
+            document["workspace"],
+            "--contract",
+            document["contract"],
+            "--field",
+            document["field"],
+        )
+        self.assertEqual(history["owner"], "@billing-team")
+        self.assertEqual(
+            [row["comparison_id"] for row in history["comparisons"]],
+            [migrated_report["comparison_id"], trial_report["comparison_id"]],
+        )
+        self.assertTrue(all(row["last_observed_at"] for row in history["consumers"]))
+        self.assertTrue(
+            all(
+                row["field_baseline"] and not row["field_candidate"]
+                for row in history["comparisons"]
+            )
+        )
+
+        first = trial_report["comparison_id"]
+        second = migrated_report["comparison_id"]
+        self.assertEqual(
+            readiness(first, 1),
+            (
+                False,
+                {
+                    "Audit": "unknown",
+                    "Ledger": "blocked",
+                    "Notifications": "ready",
+                },
+            ),
+        )
+        self.assertEqual(
+            readiness(second, 0),
+            (
+                True,
+                {
+                    "Audit": "ready",
+                    "Ledger": "ready",
+                    "Notifications": "ready",
+                },
+            ),
+        )
+
+        document["approvals"] = [
+            {
+                "consumer": name,
+                "comparison_id": first,
+                "approved_by": f"@{name.lower()}-team",
+                "reason": "Approved after reviewing the rollout",
+            }
+            for name in ("Audit", "Ledger")
+        ]
+        self.assertEqual(
+            readiness(first, 1),
+            (
+                False,
+                {
+                    "Audit": "approved",
+                    "Ledger": "blocked",
+                    "Notifications": "ready",
+                },
+            ),
+        )
+        document["approvals"][0]["comparison_id"] = second
+        self.assertEqual(readiness(first, 1)[1]["Audit"], "unknown")
+
+        results = migrated / "test-results.json"
+        evidence = json.loads(results.read_text())
+        evidence["results"] = [row for row in evidence["results"] if row["consumer"] != "Audit"]
+        results.write_text(json.dumps(evidence))
+        document["consumers"].remove("Audit")
+        without_audit = self.native_run()["comparison_id"]
+        self.assertEqual(readiness(without_audit, 1)[1]["Audit"], "unknown")
+
+    def test_field_history_uses_current_owner_after_retirement(self):
+        self.bundle = self.case / "migration"
+        prepare_bundle(self.bundle, migrated=True)
+        removal = self.native_run()
+
+        shutil.copyfile(self.bundle / "after/event.json", self.bundle / "before/event.json")
+        manifest_path = self.bundle / "radar.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest.pop("test_results")
+        catalog = manifest["catalog"]
+        catalog["recorded_at"] = "2026-12-05T12:00:00Z"
+        catalog["contracts"]["kafka:demo/invoice.created#InvoiceCreated"]["owner"] = "@new-owner"
+        manifest_path.write_text(json.dumps(manifest))
+        self.native_run()
+
+        history = self.radar_json(
+            "history",
+            str(self.graph),
+            "--workspace",
+            "payments",
+            "--contract",
+            "kafka:demo/invoice.created#InvoiceCreated",
+            "--field",
+            "/currency",
+        )
+        self.assertEqual(history["owner"], "@new-owner")
+        self.assertEqual(
+            [entry["comparison_id"] for entry in history["comparisons"]], [removal["comparison_id"]]
+        )
 
     def test_stale_test_cannot_verify_break(self):
         results = self.bundle / "test-results.json"

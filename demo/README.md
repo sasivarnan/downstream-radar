@@ -1,6 +1,6 @@
 # Downstream Radar examples
 
-Use these examples to review a Kafka event change, an HTTP response change, or a contract change in GitHub Actions. Each review saves a Relate graph you can inspect after the check finishes.
+Use these examples to review Kafka and HTTP changes, track a field migration, or run a check in GitHub Actions. Each review saves a Relate graph you can inspect after the check finishes.
 
 ## Replay a Kafka event change
 
@@ -66,6 +66,20 @@ For the HTTP case, oasdiff 1.42.0 reports `response-required-property-removed` o
 ## Check a pull request in GitHub Actions
 
 The workflow starts httpbin locally and checks two Git revisions of its response contract. It saves the graph, HTTP traces, and consumer test results as GitHub Actions artifacts. [httpbin CI example](httpbin/README.md)
+
+## Track a field migration
+
+Install Downstream Radar and the Relate extension from this checkout. Run the complete walkthrough from the repository root.
+
+```sh
+bash demo/run-migration.sh
+```
+
+1. **Open `trial.md` to follow the break.** Billing publishes `invoice.created` after Checkout calls the HTTP API. Follow the Kafka span to Ledger's failing `/currency` test. Notifications passes and Audit is unknown. Both the check and the retirement gate exit `1`.
+2. **Open `migrated.md` to see the fix.** Ledger reads the replacement `currencyCode` and Audit has a test. Both gates exit `0`. The second comparison keeps its own test revisions and run IDs.
+3. **Open `history.txt` to see both revisions.** The same `history.rl` file retains the earlier trace timestamps, owners, and current test results. Use the recorded comparison IDs to open either decision again.
+
+The script prints its output folder and leaves the inputs, reports, and graph there for inspection.
 
 ## Capture the trace again
 

@@ -27,7 +27,7 @@ jobs:
           printf '%s  %s\n' fc4eec69a6bd1d6ece7a08fb058171d932aeee0ab4c53b6b8be194263a59dd1c relate | sha256sum --check
           chmod +x relate
           echo "$PWD" >> "$GITHUB_PATH"
-      - run: python -m pip install -e '.[dev]'
+      - run: python -m pip install -e '.[dev,s3]'
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
@@ -68,3 +68,28 @@ jobs:
             build/restore/report.json
             build/invoice-review/
             build/http-review/
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        id: break
+        continue-on-error: true
+        with:
+          bundle: demo/invoices
+          fail-on-unknown: "true"
+      - name: Check that the blocked run saved evidence
+        env:
+          OUTCOME: ${{ steps.break.outcome }}
+          GATE: ${{ steps.break.outputs.gate }}
+          REPORT: ${{ steps.break.outputs.report }}
+          DATABASE: ${{ steps.break.outputs.database }}
+          SUMMARY: ${{ steps.break.outputs.summary }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$GATE" = blocked
+          test -s "$REPORT"
+          test -s "$DATABASE"
+          grep -q 'verified break' "$SUMMARY"

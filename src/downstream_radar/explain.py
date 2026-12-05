@@ -13,7 +13,12 @@ from .documents import InputError, JsonObject, array_value, object_value, parse_
 from .graph import query_text
 
 
-def read_query(database: Path, comparison_id: str, query: str) -> list[JsonObject]:
+def read_query(database: Path, query: str, **parameters: object) -> list[JsonObject]:
+    flags = [
+        part
+        for key, value in parameters.items()
+        for part in ("--param", f"{key}={json.dumps(value)}")
+    ]
     result = subprocess.run(
         [
             os.environ.get("RELATE_BIN", "relate"),
@@ -25,8 +30,7 @@ def read_query(database: Path, comparison_id: str, query: str) -> list[JsonObjec
             "--max-rows",
             "0",
             "--json",
-            "--param",
-            f"comparison_id={json.dumps(comparison_id)}",
+            *flags,
         ],
         input=query_text(query),
         text=True,
@@ -41,17 +45,22 @@ def read_query(database: Path, comparison_id: str, query: str) -> list[JsonObjec
     return [object_value(row, query) for row in array_value(document.get("data"), query)]
 
 
-def explain(database: Path, comparison_id: str) -> JsonObject:
-    if not re.fullmatch(r"[a-f0-9]{64}", comparison_id):
+def require_comparison_id(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
         raise InputError("comparison ID must be a 64-character hexadecimal digest")
-    context = read_query(database, comparison_id, "context")
+    return value
+
+
+def explain(database: Path, comparison_id: str) -> JsonObject:
+    require_comparison_id(comparison_id)
+    context = read_query(database, "context", comparison_id=comparison_id)
     if len(context) != 1:
         raise InputError("comparison not found in the supplied Relate store")
     context[0]["warnings"].sort(key=lambda warning: (warning["span"], warning["reason"]))
-    findings = read_query(database, comparison_id, "impact")
+    findings = read_query(database, "impact", comparison_id=comparison_id)
     paths = defaultdict(list)
     if findings:
-        for path in read_query(database, comparison_id, "trace"):
+        for path in read_query(database, "trace", comparison_id=comparison_id):
             paths[path["boundary"], path["consumer"]].append(path)
     for row in findings:
         row["test_evidence"].sort(key=lambda test: test["name"])

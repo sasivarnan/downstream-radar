@@ -1,0 +1,79 @@
+name: HTTP contract review with shared history
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      initialize-history:
+        description: Permit creation of the first history object
+        type: boolean
+        default: false
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' &&
+      github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: sasivarnan/downstream-radar
+          ref: ${{ vars.DOWNSTREAM_RADAR_SHA }}
+          path: .radar-tool
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run both versions of the HTTP service and collect evidence
+        id: bundle
+        env:
+          BASELINE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test -n "$BASELINE_SHA" && test -n "$CANDIDATE_SHA"
+          scratch=$(mktemp -d "$RUNNER_TEMP/httpbin-pilot.XXXXXX")
+          mkdir "$scratch/baseline" "$scratch/candidate"
+          git archive "$BASELINE_SHA" | tar -x -C "$scratch/baseline"
+          git archive "$CANDIDATE_SHA" | tar -x -C "$scratch/candidate"
+          python -m pip install './.radar-tool[pytest]' -r .radar-tool/demo/httpbin/requirements.txt
+          evidence_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          PYTHONPATH="$PWD/.radar-tool" python -m demo.httpbin_pilot \
+            "$scratch/baseline" "$scratch/candidate" "$scratch/bundle" \
+            --baseline-revision "$BASELINE_SHA" --candidate-revision "$CANDIDATE_SHA" \
+            --repository "$GITHUB_REPOSITORY" --run-id "$evidence_url"
+          echo "path=$scratch/bundle" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ vars.RADAR_AWS_REGION }}
+          role-to-assume: ${{ github.event_name == 'workflow_dispatch' && vars.RADAR_WRITER_ROLE || vars.RADAR_READER_ROLE }}
+      - uses: ./.radar-tool/.github/actions/check
+        id: radar
+        with:
+          bundle: ${{ steps.bundle.outputs.path }}
+          history: ${{ vars.RADAR_HISTORY_URI }}
+          publish-history: ${{ github.event_name == 'workflow_dispatch' }}
+          initialize-history: ${{ github.event_name == 'workflow_dispatch' && inputs.initialize-history }}
+          fail-on-unknown: "true"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.radar.outputs.report != ''
+        with:
+          name: httpbin-contract-review
+          path: |
+            ${{ steps.radar.outputs.report }}
+            ${{ steps.radar.outputs.summary }}
+      - uses: actions/upload-artifact@v7
+        if: always() && vars.RADAR_UPLOAD_GRAPH == 'true' && steps.radar.outputs.database != ''
+        with:
+          name: httpbin-relate-history
+          path: ${{ steps.radar.outputs.database }}

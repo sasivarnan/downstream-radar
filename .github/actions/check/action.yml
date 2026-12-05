@@ -1,0 +1,58 @@
+name: Downstream Radar
+description: Check a prepared HTTP or Kafka contract bundle and publish the result
+inputs:
+  bundle:
+    description: Path to a prepared Radar bundle
+    required: true
+  database:
+    description: Optional path to a local Relate store for recording history
+    required: false
+  history:
+    description: Optional s3://bucket/key.rl shared history store
+    required: false
+  publish-history:
+    description: Publish the updated shared store from a trusted job
+    required: false
+    default: "false"
+  initialize-history:
+    description: Permit the first publication if the shared object is missing
+    required: false
+    default: "false"
+  fail-on-unknown:
+    description: Block changes with unresolved evidence
+    required: false
+    default: "false"
+outputs:
+  report:
+    description: Path to the JSON report
+    value: ${{ steps.check.outputs.report }}
+  database:
+    description: Path to the Relate store
+    value: ${{ steps.check.outputs.database }}
+  summary:
+    description: Path to the Markdown summary
+    value: ${{ steps.check.outputs.summary }}
+  gate:
+    description: passed or blocked
+    value: ${{ steps.check.outputs.gate }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+    - id: check
+      shell: bash
+      env:
+        RADAR_BUNDLE: ${{ inputs.bundle }}
+        RADAR_DATABASE: ${{ inputs.database }}
+        RADAR_HISTORY: ${{ inputs.history }}
+        RADAR_PUBLISH_HISTORY: ${{ inputs.publish-history }}
+        RADAR_INITIALIZE_HISTORY: ${{ inputs.initialize-history }}
+        RADAR_FAIL_ON_UNKNOWN: ${{ inputs.fail-on-unknown }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"
+    - name: Enforce the gate
+      shell: bash
+      env:
+        RADAR_GATE: ${{ steps.check.outputs.gate }}
+      run: test "$RADAR_GATE" = passed

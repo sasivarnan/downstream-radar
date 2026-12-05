@@ -29,7 +29,6 @@ def upstream():
     exporter = InMemorySpanExporter()
     service = tracer_for("httpbin", exporter)
 
-    @app.after_request
     def apply_snapshot(response):
         payload = response.get_json()
         if response.status_code == 200 and payload.keys() - fields.keys():
@@ -37,6 +36,9 @@ def upstream():
                 app.json.dumps({key: payload[key] for key in payload.keys() & fields.keys()})
             )
         return response
+
+    if not os.environ.get("RADAR_TEST_HTTPBIN_NATIVE"):
+        app.after_request(apply_snapshot)
 
     def traced_app(environ, start_response):
         headers = {"traceparent": environ.get("HTTP_TRACEPARENT", "")}

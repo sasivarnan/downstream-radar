@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "workspace": "payments",
+  "contract": "kafka:demo/invoice.created#InvoiceCreated",
+  "field": "/currency",
+  "replacement": "/currencyCode",
+  "consumers": ["Audit", "Ledger", "Notifications"]
+}

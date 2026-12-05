@@ -66,7 +66,7 @@ def use_fixture_snapshots(bundle):
     }
 
 
-def run_tests(bundle, name, snapshot, revision, run_id, output):
+def run_tests(bundle, name, snapshot, revision, run_id, output, environment=None):
     result = subprocess.run(
         [
             sys.executable,
@@ -92,6 +92,7 @@ def run_tests(bundle, name, snapshot, revision, run_id, output):
             **os.environ,
             "RADAR_TEST_BUNDLE": str(bundle),
             "RADAR_TEST_SNAPSHOT": snapshot,
+            **(environment or {}),
         },
         capture_output=True,
         text=True,

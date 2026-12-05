@@ -10,7 +10,15 @@ from .contracts import Change, HttpResponse
 from .documents import JsonObject, fingerprint
 from .telemetry import predecessors
 
-QUERY_NAMES = ("context", "impact", "trace", "verify")
+QUERY_NAMES = (
+    "context",
+    "impact",
+    "trace",
+    "verify",
+    "history",
+    "history_consumers",
+    "history_owners",
+)
 
 
 class GraphError(RuntimeError):
@@ -134,6 +142,7 @@ def add_contracts(batch: GraphBatch, analysis: Analysis) -> None:
         boundary_id = batch.scoped_id("boundary", key)
         before = comparison.baseline.get(key)
         after = comparison.candidate.get(key)
+        ownership = analysis.catalog.contracts.get(key) if analysis.catalog else None
         protocol = "http" if isinstance(boundary.contract, HttpResponse) else "kafka"
         batch.node(
             "RadarBoundary",
@@ -148,6 +157,7 @@ def add_contracts(batch: GraphBatch, analysis: Analysis) -> None:
             baseline_sha256=before.fingerprint if before else "",
             candidate_sha256=after.fingerprint if after else "",
             **asdict(boundary.contract),
+            **(asdict(ownership) if ownership else {}),
         )
         batch.edge("RadarComparison", "INCLUDES", "RadarBoundary", batch.comparison_id, boundary_id)
         before_fields = set(before.fields) if before else set()
@@ -195,6 +205,7 @@ def add_telemetry(batch: GraphBatch, analysis: Analysis) -> None:
             operation=span.operation,
             consumer_group=span.consumer_group,
             outcome=span.outcome,
+            end_unix_nano=span.end_unix_nano,
             http_status=span.status,
             topic=span.topic,
             cluster=span.cluster,
@@ -264,6 +275,28 @@ def add_tests(batch: GraphBatch, analysis: Analysis) -> None:
                 )
 
 
+def add_catalog(batch: GraphBatch, analysis: Analysis) -> None:
+    catalog = analysis.catalog
+    if catalog is None:
+        return
+    for boundary in sorted(analysis.comparison.boundaries):
+        contract_id = fingerprint([catalog.workspace, boundary])
+        batch.node("RadarContract", contract_id, workspace=catalog.workspace, key=boundary)
+        batch.edge(
+            "RadarContract",
+            "HAS_SNAPSHOT",
+            "RadarBoundary",
+            contract_id,
+            batch.scoped_id("boundary", boundary),
+        )
+    for service, owner in sorted(catalog.services.items()):
+        owner_id = batch.scoped_id("service-owner", service)
+        batch.node("RadarServiceOwner", owner_id, service=service, **asdict(owner))
+        batch.edge(
+            "RadarComparison", "HAS_OWNER", "RadarServiceOwner", batch.comparison_id, owner_id
+        )
+
+
 def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
     comparison_id = analysis.id
     batch = GraphBatch(comparison_id)
@@ -275,6 +308,11 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
         trace_snapshot=analysis.trace_snapshot,
         baseline_revision=analysis.comparison.baseline_revision or "",
         candidate_revision=analysis.comparison.candidate_revision or "",
+        **(
+            {"workspace": analysis.catalog.workspace, "recorded_at": analysis.catalog.recorded_at}
+            if analysis.catalog
+            else {}
+        ),
     )
     services = {span.service for span in analysis.spans.values()}
     services.update(test.consumer for test in analysis.tests)
@@ -288,6 +326,7 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
     add_contracts(batch, analysis)
     add_telemetry(batch, analysis)
     add_tests(batch, analysis)
+    add_catalog(batch, analysis)
     changed = {change.boundary for change in analysis.comparison.changes}
     warnings: list[JsonObject] = [
         {
