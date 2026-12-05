@@ -1,0 +1,9 @@
+{
+  "kind": "command",
+  "name": "downstream-radar",
+  "protocol": "2025-06-18",
+  "flags": [{"kind": "string", "name": "report", "default": "text"}],
+  "positional": {"name": "BUNDLE"},
+  "commit": "whole-import",
+  "executable": "downstream-radar.pyz"
+}

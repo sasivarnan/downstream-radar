@@ -1,0 +1,378 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Billing"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "send invoice.created",
+              "kind": 4,
+              "traceId": "57ac8259f192a57ae5d81d679aa246df",
+              "spanId": "778054d25e377cea",
+              "startTimeUnixNano": "1796370430979370176",
+              "endTimeUnixNano": "1796370431031188830",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "messaging.system",
+                  "value": {
+                    "stringValue": "kafka"
+                  }
+                },
+                {
+                  "key": "messaging.destination.name",
+                  "value": {
+                    "stringValue": "invoice.created"
+                  }
+                },
+                {
+                  "key": "radar.kafka.cluster",
+                  "value": {
+                    "stringValue": "demo"
+                  }
+                },
+                {
+                  "key": "radar.event.name",
+                  "value": {
+                    "stringValue": "InvoiceCreated"
+                  }
+                },
+                {
+                  "key": "messaging.operation.type",
+                  "value": {
+                    "stringValue": "send"
+                  }
+                }
+              ],
+              "links": [],
+              "parentSpanId": "c623eee6a2f0fa40"
+            },
+            {
+              "name": "POST /invoices",
+              "kind": 2,
+              "traceId": "57ac8259f192a57ae5d81d679aa246df",
+              "spanId": "c623eee6a2f0fa40",
+              "startTimeUnixNano": "1796370430979324870",
+              "endTimeUnixNano": "1796370431031398389",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/invoices"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "202"
+                  }
+                }
+              ],
+              "links": [],
+              "parentSpanId": "9b249e6c2ea4d845"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Checkout"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "POST",
+              "kind": 3,
+              "traceId": "57ac8259f192a57ae5d81d679aa246df",
+              "spanId": "9b249e6c2ea4d845",
+              "startTimeUnixNano": "1796370430962985010",
+              "endTimeUnixNano": "1796370431031795332",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "202"
+                  }
+                }
+              ],
+              "links": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Ledger"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "process invoice.created",
+              "kind": 5,
+              "traceId": "c6c02a47e43cf0ddcc0f41634014b409",
+              "spanId": "696691827d6fa544",
+              "startTimeUnixNano": "1796370432665458568",
+              "endTimeUnixNano": "1796370432665672613",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "messaging.system",
+                  "value": {
+                    "stringValue": "kafka"
+                  }
+                },
+                {
+                  "key": "messaging.destination.name",
+                  "value": {
+                    "stringValue": "invoice.created"
+                  }
+                },
+                {
+                  "key": "radar.kafka.cluster",
+                  "value": {
+                    "stringValue": "demo"
+                  }
+                },
+                {
+                  "key": "radar.event.name",
+                  "value": {
+                    "stringValue": "InvoiceCreated"
+                  }
+                },
+                {
+                  "key": "messaging.operation.type",
+                  "value": {
+                    "stringValue": "process"
+                  }
+                },
+                {
+                  "key": "messaging.consumer.group.name",
+                  "value": {
+                    "stringValue": "ledger-radar-f60a4a58"
+                  }
+                }
+              ],
+              "links": [
+                {
+                  "traceId": "57ac8259f192a57ae5d81d679aa246df",
+                  "spanId": "778054d25e377cea"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Notifications"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "process invoice.created",
+              "kind": 5,
+              "traceId": "c15b2e8861b97cd2ff762eef1988107a",
+              "spanId": "b6f767cd31e877a1",
+              "startTimeUnixNano": "1796370432855054170",
+              "endTimeUnixNano": "1796370432855094869",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "messaging.system",
+                  "value": {
+                    "stringValue": "kafka"
+                  }
+                },
+                {
+                  "key": "messaging.destination.name",
+                  "value": {
+                    "stringValue": "invoice.created"
+                  }
+                },
+                {
+                  "key": "radar.kafka.cluster",
+                  "value": {
+                    "stringValue": "demo"
+                  }
+                },
+                {
+                  "key": "radar.event.name",
+                  "value": {
+                    "stringValue": "InvoiceCreated"
+                  }
+                },
+                {
+                  "key": "messaging.operation.type",
+                  "value": {
+                    "stringValue": "process"
+                  }
+                },
+                {
+                  "key": "messaging.consumer.group.name",
+                  "value": {
+                    "stringValue": "notifications-radar-f60a4a58"
+                  }
+                }
+              ],
+              "links": [
+                {
+                  "traceId": "57ac8259f192a57ae5d81d679aa246df",
+                  "spanId": "778054d25e377cea"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Audit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "process invoice.created",
+              "kind": 5,
+              "traceId": "8c409d063f02653ed66ed204e4a826d7",
+              "spanId": "6da8b2cf0c654d8e",
+              "startTimeUnixNano": "1796370433043187879",
+              "endTimeUnixNano": "1796370433043277391",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "messaging.system",
+                  "value": {
+                    "stringValue": "kafka"
+                  }
+                },
+                {
+                  "key": "messaging.destination.name",
+                  "value": {
+                    "stringValue": "invoice.created"
+                  }
+                },
+                {
+                  "key": "radar.kafka.cluster",
+                  "value": {
+                    "stringValue": "demo"
+                  }
+                },
+                {
+                  "key": "radar.event.name",
+                  "value": {
+                    "stringValue": "InvoiceCreated"
+                  }
+                },
+                {
+                  "key": "messaging.operation.type",
+                  "value": {
+                    "stringValue": "process"
+                  }
+                },
+                {
+                  "key": "messaging.consumer.group.name",
+                  "value": {
+                    "stringValue": "audit-radar-f60a4a58"
+                  }
+                }
+              ],
+              "links": [
+                {
+                  "traceId": "57ac8259f192a57ae5d81d679aa246df",
+                  "spanId": "778054d25e377cea"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

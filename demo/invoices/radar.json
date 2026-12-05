@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Invoice event currency removal",
+  "baseline": {
+    "openapi": [{"service": "Billing", "spec": "openapi.yaml"}],
+    "events": [{"cluster": "demo", "topic": "invoice.created", "event": "InvoiceCreated", "schema": "before/event.json"}]
+  },
+  "candidate": {
+    "openapi": [{"service": "Billing", "spec": "openapi.yaml"}],
+    "events": [{"cluster": "demo", "topic": "invoice.created", "event": "InvoiceCreated", "schema": "after/event.json"}]
+  },
+  "traces": ["invoice-trace.otlp.json"],
+  "test_results": "test-results.json"
+}

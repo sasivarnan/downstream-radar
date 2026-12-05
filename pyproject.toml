@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "downstream-radar"
+dynamic = ["version"]
+description = "Relate extension for evidence-backed HTTP and Kafka schema impact analysis"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = ["PyYAML>=6.0.2,<7"]
+
+[project.optional-dependencies]
+capture = ["confluent-kafka==2.16.2", "opentelemetry-sdk==1.45.3"]
+dev = ["build>=1.2,<2", "mypy>=1.15,<3", "ruff>=0.14,<1", "types-PyYAML>=6,<7"]
+
+[project.scripts]
+downstream-radar = "downstream_radar.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "downstream_radar.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["downstream_radar*"]
+
+[tool.setuptools.package-data]
+downstream_radar = ["queries/*.cypher", "extension.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "S506"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["src/downstream_radar"]

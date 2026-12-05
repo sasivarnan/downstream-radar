@@ -1,0 +1,252 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from demo.consumer_contracts import require, run_case
+from downstream_radar.contracts import HttpResponse, compare
+from downstream_radar.documents import Bundle
+from downstream_radar.graph import query_text
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "demo/invoices"
+RELATE = os.environ.get("RELATE_BIN") or shutil.which("relate")
+
+
+@unittest.skipUnless(RELATE, "Relate CLI is required for end-to-end tests")
+class EndToEndTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.work = Path(cls.temp.name)
+        cls.env = {
+            **os.environ,
+            "XDG_CONFIG_HOME": str(cls.work / "config"),
+            "XDG_DATA_HOME": str(cls.work / "data"),
+            "RELATE_TELEMETRY": "off",
+        }
+        cls.env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{cls.env.get('PATH', '')}"
+        package = subprocess.check_output(
+            [sys.executable, "-m", "downstream_radar", "package", str(cls.work / "extension")],
+            cwd=ROOT,
+            text=True,
+        ).strip()
+        subprocess.run(
+            [RELATE, "extension", "check", package],
+            cwd=ROOT,
+            env=cls.env,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            [RELATE, "extension", "install", "downstream-radar", "--from", package],
+            cwd=ROOT,
+            env=cls.env,
+            check=True,
+            capture_output=True,
+        )
+
+    def setUp(self):
+        self.case = Path(tempfile.mkdtemp(dir=self.work))
+        self.bundle = self.case / "bundle"
+        self.graph = self.case / "impact.rl"
+        shutil.copytree(FIXTURE, self.bundle)
+
+    def native_run(self):
+        command = [
+            RELATE,
+            "run",
+            "downstream-radar",
+            str(self.bundle),
+            "-d",
+            str(self.graph),
+            "--report",
+            "json",
+        ]
+        process = subprocess.run(command, env=self.env, text=True, capture_output=True)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        return json.loads(process.stdout)
+
+    def graph_query(self, query, comparison):
+        return json.loads(
+            subprocess.check_output(
+                [
+                    RELATE,
+                    "query",
+                    "--read-only",
+                    "--json",
+                    "-d",
+                    str(self.graph),
+                    "--param",
+                    f"comparison_id={json.dumps(comparison)}",
+                    query,
+                ],
+                env=self.env,
+                text=True,
+            )
+        )["data"]
+
+    def test_replay_and_restore_in_same_store(self):
+        first = self.native_run()
+        self.assertEqual(
+            {row["consumer"]: row["verdict"] for row in first["impacts"]},
+            {
+                "Audit": "unknown",
+                "Ledger": "breaks",
+                "Notifications": "passes",
+            },
+        )
+        self.assertEqual(first["paths"][1]["correlation"], ["parent", "parent", "link"])
+        self.assertEqual(first["paths"][1]["steps"][0], "Checkout http-client POST")
+        proof = self.graph_query(query_text("verify"), first["comparison_id"])
+        self.assertEqual(
+            [(row["consumer"], row["field"], row["baseline"], row["candidate"]) for row in proof],
+            [("Ledger", "/currency", "passed", "failed")],
+        )
+        count_query = "MATCH (n) RETURN count(n) AS nodes"
+        node_count = self.graph_query(count_query, first["comparison_id"])
+        self.assertEqual(first, self.native_run())
+        self.assertEqual(node_count, self.graph_query(count_query, first["comparison_id"]))
+        report = self.case / "report.json"
+        report.write_text(json.dumps(first))
+        gate = [sys.executable, "-m", "downstream_radar", "gate", str(report)]
+        self.assertEqual(subprocess.run(gate, capture_output=True).returncode, 1)
+
+        shutil.copyfile(self.bundle / "before/event.json", self.bundle / "after/event.json")
+        run_tests = [
+            sys.executable,
+            str(ROOT / "demo/consumer_contracts.py"),
+            str(self.bundle),
+            "--restore",
+        ]
+        subprocess.run(run_tests, check=True, capture_output=True)
+        restored = self.native_run()
+        self.assertEqual(restored["change_count"], 0)
+        self.assertEqual(restored["impacts"], [])
+        report.write_text(json.dumps(restored))
+        self.assertEqual(subprocess.run(gate, capture_output=True).returncode, 0)
+        self.assertEqual(proof, self.graph_query(query_text("verify"), first["comparison_id"]))
+
+    def test_stale_test_cannot_verify_break(self):
+        results = self.bundle / "test-results.json"
+        document = json.loads(results.read_text())
+        document["results"][0]["candidate"]["schema_sha256"] = "0" * 64
+        results.write_text(json.dumps(document))
+        report = self.native_run()
+        ledger = next(row for row in report["impacts"] if row["consumer"] == "Ledger")
+        self.assertEqual(ledger["verdict"], "unknown")
+        self.assertEqual(ledger["reason"], "stale_evidence")
+        self.assertEqual(ledger["failing_tests"], [])
+
+    def test_http_response_removal_uses_the_actual_caller(self):
+        manifest_file = self.bundle / "radar.json"
+        manifest = json.loads(manifest_file.read_text())
+        manifest["candidate"]["events"] = manifest["baseline"]["events"]
+        manifest["candidate"]["openapi"][0]["spec"] = "candidate.yaml"
+        manifest_file.write_text(json.dumps(manifest))
+        original = (self.bundle / "openapi.yaml").read_text()
+        candidate = original.replace("        status:\n          type: string\n", "").replace(
+            "required: [invoiceId, status]", "required: [invoiceId]"
+        )
+        (self.bundle / "candidate.yaml").write_text(candidate)
+        comparison = compare(Bundle(self.bundle))
+        key = HttpResponse("Billing", "POST", "/invoices", "202", "application/json").key
+
+        def checkout_expects_status(payload):
+            return require(payload, "/status")
+
+        (self.bundle / "test-results.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "results": [
+                        {
+                            "id": "checkout_expects_status",
+                            "boundary": key,
+                            "consumer": "Checkout",
+                            "test": "tests/test_radar.py::checkout_expects_status",
+                            "baseline": run_case(
+                                checkout_expects_status,
+                                {"status": "accepted"},
+                                comparison.baseline[key].fingerprint,
+                            ),
+                            "candidate": run_case(
+                                checkout_expects_status, {}, comparison.candidate[key].fingerprint
+                            ),
+                        }
+                    ],
+                }
+            )
+        )
+        report = self.native_run()
+        self.assertEqual(
+            [(r["consumer"], r["field"], r["verdict"], r["observed"]) for r in report["impacts"]],
+            [("Checkout", "/status", "breaks", True)],
+        )
+        self.assertEqual(report["paths"][0]["correlation"], ["parent"])
+
+    def test_ambiguous_trace_is_reported(self):
+        manifest_file = self.bundle / "radar.json"
+        manifest = json.loads(manifest_file.read_text())
+        for snapshot in ("baseline", "candidate"):
+            event = manifest[snapshot]["events"][0]
+            manifest[snapshot]["events"].append({**event, "event": "Alternative"})
+        manifest_file.write_text(json.dumps(manifest))
+        trace_file = self.bundle / manifest["traces"][0]
+        trace_file.write_text(trace_file.read_text().replace('"radar.event.name"', '"unrelated"'))
+        report = self.native_run()
+        self.assertEqual(len(report["warnings"]), 3)
+        self.assertTrue(
+            all(
+                warning["affects_change"] and warning["reason"] == "ambiguous_boundary"
+                for warning in report["warnings"]
+            )
+        )
+        self.assertFalse(report["paths"])
+
+    def test_removing_last_boundary_returns_unknown(self):
+        manifest_file = self.bundle / "radar.json"
+        manifest = json.loads(manifest_file.read_text())
+        manifest["baseline"].pop("openapi")
+        manifest["candidate"] = {"events": []}
+        manifest.pop("test_results")
+        manifest_file.write_text(json.dumps(manifest))
+        report = self.native_run()
+        self.assertEqual(report["change_count"], 1)
+        self.assertEqual({row["reason"] for row in report["impacts"]}, {"boundary_removed"})
+
+    def test_bad_input_leaves_previous_comparison_intact(self):
+        original = self.native_run()
+        file = self.bundle / "test-results.json"
+        before = self.graph_query("MATCH (n) RETURN count(n) AS nodes", original["comparison_id"])
+        file.write_text('{"version": 1, "results": null}')
+        error = subprocess.run(
+            [
+                RELATE,
+                "run",
+                "downstream-radar",
+                str(self.bundle),
+                "-d",
+                str(self.graph),
+                "--report",
+                "json",
+            ],
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(error.returncode, 0)
+        self.assertIn("test-results.json.results", error.stderr)
+        self.assertEqual(
+            before,
+            self.graph_query("MATCH (n) RETURN count(n) AS nodes", original["comparison_id"]),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

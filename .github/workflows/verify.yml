@@ -1,0 +1,64 @@
+name: Verify Downstream Radar
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    env:
+      RELATE_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the pinned Relate CLI
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/radar-bin"
+          cd "$RUNNER_TEMP/radar-bin"
+          curl -fsSLo relate https://github.com/relatedb/relate/releases/download/v1.5.0/relate-linux-amd64
+          printf '%s  %s\n' fc4eec69a6bd1d6ece7a08fb058171d932aeee0ab4c53b6b8be194263a59dd1c relate | sha256sum --check
+          chmod +x relate
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: python -m pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: python -m unittest discover -s tests -v
+      - run: python -m build
+      - name: Build the Relate release package
+        run: downstream-radar package build/extension --archive build/release/downstream-radar.tar.gz
+      - name: Verify packaging from the installed wheel
+        run: |
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+          downstream-radar package build/wheel-extension --archive build/wheel-extension.tar.gz
+          cmp build/release/downstream-radar.tar.gz build/wheel-extension.tar.gz
+      - name: Generate the inspection artifacts
+        run: |
+          bash scripts/demo.sh build/break
+          if downstream-radar gate build/break/report.json; then
+            echo "Expected the contract gate to fail." >&2
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          bash scripts/demo.sh build/restore restore
+          downstream-radar gate build/restore/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: downstream-radar-python-${{ matrix.python-version }}
+          path: |
+            dist/*
+            build/release/*.tar.gz
+            build/break/*.rl
+            build/break/report.json
+            build/restore/*.rl
+            build/restore/report.json

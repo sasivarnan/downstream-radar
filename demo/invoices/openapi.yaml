@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info:
+  title: Billing API
+  version: 1.0.0
+paths:
+  /invoices:
+    post:
+      operationId: createInvoice
+      responses:
+        "202":
+          description: Invoice accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+components:
+  schemas:
+    Accepted:
+      type: object
+      properties:
+        invoiceId:
+          type: string
+        status:
+          type: string
+      required: [invoiceId, status]

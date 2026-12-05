@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "results": [
+    {
+      "id": "ledger_post_invoice",
+      "consumer": "Ledger",
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "test": "demo/consumer_contracts.py::ledger_post_invoice",
+      "baseline": {
+        "status": "passed",
+        "schema_sha256": "8f43caa275944f8222346b794a5b33d328d73506e6d142e6d7ca8e8448f451ab"
+      },
+      "candidate": {
+        "status": "failed",
+        "schema_sha256": "45f1fb24cb75e73f0845bf0f531cc586eb27268ca2ee0616793f2f3f1d96dcda",
+        "failures": [
+          {
+            "code": "missing_required_field",
+            "path": "/currency"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notifications_email_customer",
+      "consumer": "Notifications",
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "test": "demo/consumer_contracts.py::notifications_email_customer",
+      "baseline": {
+        "status": "passed",
+        "schema_sha256": "8f43caa275944f8222346b794a5b33d328d73506e6d142e6d7ca8e8448f451ab"
+      },
+      "candidate": {
+        "status": "passed",
+        "schema_sha256": "45f1fb24cb75e73f0845bf0f531cc586eb27268ca2ee0616793f2f3f1d96dcda"
+      }
+    }
+  ]
+}

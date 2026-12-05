@@ -1,0 +1,3 @@
+recursive-include demo *.json *.md *.py *.rl *.yaml
+recursive-include scripts *.py *.sh
+recursive-include tests *.py
