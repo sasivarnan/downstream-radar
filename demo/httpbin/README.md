@@ -1,16 +1,19 @@
-# httpbin PR pilot
+# HTTP contract checks in GitHub Actions
 
-This pilot runs [Postman’s httpbin](https://github.com/postmanlabs/httpbin) 0.10.4 on a local port. Two test clients make real `GET /get?probe=radar` requests. Query Inspector reads the echoed query parameter at `/args/probe`. URL Monitor reads `/url`.
+This example runs httpbin 0.10.4 on a local port. Two test clients make `GET /get?probe=radar` requests. Query Inspector reads the echoed query parameter at `/args/probe`. URL Monitor reads `/url`. [Postman’s httpbin](https://github.com/postmanlabs/httpbin)
 
-This repo supplies a small OpenAPI contract for the endpoint. The pilot reads the contract at each Git revision and uses a response filter to simulate removing a field from httpbin. Both tests stay the same. A local OpenTelemetry export records the client and server spans for each real request.
+The test setup reads the OpenAPI contract at each Git revision and uses a response filter to simulate removing a field from httpbin. The same tests run against both revisions. A local OpenTelemetry export records the client and server spans for each request. [OpenAPI contract](openapi.yaml)
 
-## GitHub proof
+## Review the workflow runs
 
-[PR #1](https://github.com/sasivarnan/downstream-radar/pull/1) removes `args` and restores it in the next revision. In the [blocked run](https://github.com/sasivarnan/downstream-radar/actions/runs/47470386456), Query Inspector's test fails on `/args/probe` while URL Monitor's test stays green. The PR links both runs. Their logs show the result and the HTTP path, and their artifacts include the saved graph and test evidence.
+The workflow checks the base and head commits, publishes the report in the job summary, and saves the graph, traces, and test results as artifacts. [Workflow](../../.github/workflows/httpbin-pilot.yml) · [Pull request](https://github.com/sasivarnan/downstream-radar/pull/1)
+
+- Removing `args` blocks the gate. Query Inspector fails on `/args/probe` and URL Monitor passes. [Blocked run](https://github.com/sasivarnan/downstream-radar/actions/runs/47470386456)
+- Restoring `args` clears the gate. [Restored run](https://github.com/sasivarnan/downstream-radar/actions/runs/47470493956)
 
 ## Run the comparison
 
-Use the [project setup](../../README.md#install), then install the pilot dependencies from the repo root.
+Use a Git checkout and install Downstream Radar, then install the example dependencies from the repo root. [Project setup](../../README.md#install)
 
 ```sh
 python -m pip install '.[pytest]' -r demo/httpbin/requirements.txt

@@ -1,4 +1,8 @@
-# Downstream Radar judge demo
+# Downstream Radar examples
+
+Use these examples to review a Kafka event change, an HTTP response change, or a contract change in GitHub Actions. Each review saves a Relate graph you can inspect after the check finishes.
+
+## Replay a Kafka event change
 
 A Checkout HTTP request reaches Billing, which publishes `invoice.created` to Kafka. Ledger, Notifications, and Audit observe the event under separate consumer groups. The candidate removes `currency`. Ledger's test breaks, Notifications' test passes, and Audit stays unknown because it has no candidate test.
 
@@ -11,9 +15,7 @@ flowchart TB
     event --> audit["Audit<br/>UNKNOWN · no candidate test"]
 ```
 
-[Download the 91-second demo](https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream-radar-demo.mp4) to see the contract diff, the trace through Relate, and the gate before and after the fix.
-
-## Replay the Kafka example
+See the contract diff, the trace through Relate, and the gate before and after the fix. [Download the walkthrough](https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream-radar-demo.mp4)
 
 Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. Run these commands from the repository root. The replay uses a saved trace and runs the consumer tests locally. It needs no Kafka broker or credentials.
 
@@ -38,7 +40,7 @@ The gate exits `1` for the breaking change. Restore the field and it exits `0`.
     bash demo/replay.sh build/restored restore
     downstream-radar gate build/restored/report.json
 
-## Try the HTTP example
+## Review an HTTP response change
 
     python demo/review.py http --output build/http-review
 
@@ -61,9 +63,9 @@ For the HTTP case, oasdiff 1.42.0 reports `response-required-property-removed` o
     oasdiff breaking demo/http/before.json demo/http/after.json --format json
     python demo/review.py http --output build/http-review
 
-## See the PR gate on httpbin
+## Check a pull request in GitHub Actions
 
-The [httpbin pilot](httpbin/README.md) runs a real service locally from two Git revisions of its response contract. It saves the graph, the HTTP traces, and the test evidence as GitHub Actions artifacts.
+The workflow starts httpbin locally and checks two Git revisions of its response contract. It saves the graph, HTTP traces, and consumer test results as GitHub Actions artifacts. [httpbin CI example](httpbin/README.md)
 
 ## Capture the trace again
 
@@ -72,14 +74,4 @@ The [httpbin pilot](httpbin/README.md) runs a real service locally from two Git 
     python demo/capture.py --bootstrap 127.0.0.1:19092 --output build/invoice-trace.otlp.json
     docker compose -f demo/compose.yaml down
 
-The capture program sends a local HTTP request, publishes a Kafka event with trace context, and waits for all three consumer groups. Copy the exported trace to a bundle to replay fresh evidence. The export contains span metadata, trace IDs, and links.
-
-## Two-minute walkthrough
-
-| Time | Show |
-| --- | --- |
-| 0:00–0:15 | Open the schema diff and show the removed `currency` field. |
-| 0:15–0:35 | Run the invoice review and show the three outcomes. |
-| 0:35–1:05 | Open Ledger's evidence. Follow the HTTP call through Kafka to the consumer and point to the failed test. Show that Audit still needs evidence. |
-| 1:05–1:25 | Run `bash demo/replay.sh build/restored restore` and show the passing gate. |
-| 1:25–1:45 | Show the quickstart and the saved single-file Relate graph. |
+The capture program sends a local HTTP request, publishes a Kafka event with trace context, and waits for all three consumer groups. To compare using the new trace, copy it into your bundle and update `traces` in `radar.json` to point to it. The export contains span metadata, trace IDs, and links.

@@ -2,7 +2,7 @@
 
 See which services a contract change affects before you merge it. Downstream Radar is a Relate extension for HTTP APIs and Kafka events. It connects a changed field to the services seen in a trace and to the tests that show what breaks.
 
-The [judge demo](demo/README.md) has a runnable example, expected results, and a saved Relate graph.
+Follow the setup below to check your own contracts, or start with the [runnable examples](demo/README.md).
 
 ## Use cases
 
@@ -33,6 +33,23 @@ Keep the virtual environment active when you run the extension.
 
 The build is tested on Linux with Relate 1.5.0 and Python 3.10 and 3.12. Run `relate extension list` to confirm the install.
 
+## Try a contract check
+
+From a checkout of this repository, run the invoice example with its included schemas, trace, and test results.
+
+```sh
+downstream-radar check demo/invoices --fail-on-unknown \
+  --database build/invoice-example/impact.rl --report build/invoice-example/report.json
+```
+
+The check exits `1` because Ledger's test fails when `currency` is removed. It still saves the report and graph. Read the report to see why Notifications passes and why Audit needs a candidate test.
+
+```sh
+downstream-radar explain build/invoice-example/impact.rl --report build/invoice-example/report.json
+```
+
+To rerun the tests, restore the field, or review an HTTP API change, see the [examples guide](demo/README.md).
+
 ## Check your own change
 
 Prepare a bundle with your base and proposed contracts. Attach your consumer test results and, if available, an OpenTelemetry trace. Run the check.
@@ -41,7 +58,9 @@ Prepare a bundle with your base and proposed contracts. Attach your consumer tes
     downstream-radar check ./bundle --fail-on-unknown
     downstream-radar explain build/radar/impact.rl --report build/radar/report.json
 
-`check` saves the graph and JSON report before it applies the gate. It exits **0** when the gate passes, **1** when it blocks, or **2** when an input or command fails. For automation, use `explain --format json`. For a PR job summary, use `explain --format markdown`. The [GitHub Actions example](examples/github-actions/radar-pr.yml) shows how to compare the base and head Git revisions.
+`check` saves the graph and JSON report before it applies the gate. It exits **0** when the gate passes, **1** when it blocks, or **2** when an input or command fails. For automation, use `explain --format json`. For a PR job summary, use `explain --format markdown`.
+
+The example workflow compares the invoice contract at the base and head Git revisions. To use it in your repo, replace the invoice paths and review command with the steps that build your bundle, run your tests, and call `downstream-radar check`. [GitHub Actions example](examples/github-actions/radar-pr.yml)
 
 To use [pre-commit](https://pre-commit.com/), add a local hook with `entry: downstream-radar check build/contract-review --fail-on-unknown`, `language: system`, and `pass_filenames: false`. Set the entry to your bundle-building script if the hook also needs to prepare the contracts and rerun tests.
 

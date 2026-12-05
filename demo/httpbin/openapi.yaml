@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: httpbin GET response used by the pilot
+  title: httpbin GET response
   version: '1'
 paths:
   /get:
