@@ -10,7 +10,7 @@ from .contracts import Change, HttpResponse
 from .documents import JsonObject, fingerprint
 from .telemetry import predecessors
 
-QUERY_NAMES = ("impact", "trace", "verify")
+QUERY_NAMES = ("context", "impact", "trace", "verify")
 
 
 class GraphError(RuntimeError):
@@ -166,9 +166,19 @@ def add_contracts(batch: GraphBatch, analysis: Analysis) -> None:
     for change in comparison.changes:
         boundary_id = batch.scoped_id("boundary", change.boundary)
         change_id = batch.change_id(change)
-        batch.node("RadarChange", change_id, field=change.field, kind=change.kind)
+        batch.node(
+            "RadarChange",
+            change_id,
+            field=change.field,
+            kind=change.kind,
+            details=list(change.details),
+        )
         batch.edge("RadarBoundary", "CHANGED", "RadarChange", boundary_id, change_id)
-        if change.field:
+        if change.field and any(
+            change.field in snapshot[change.boundary].fields
+            for snapshot in (comparison.baseline, comparison.candidate)
+            if change.boundary in snapshot
+        ):
             field_id = batch.scoped_id("field", change.boundary, change.field)
             batch.edge("RadarChange", "TARGETS_FIELD", "RadarField", change_id, field_id)
 
@@ -189,6 +199,7 @@ def add_telemetry(batch: GraphBatch, analysis: Analysis) -> None:
             topic=span.topic,
             cluster=span.cluster,
             event=span.event,
+            missing_parent=bool(span.parent and span.parent not in analysis.spans),
         )
         batch.edge("RadarComparison", "CAPTURED", "RadarSpan", batch.comparison_id, span_id)
         batch.edge("RadarSpan", "RAN_ON", "RadarService", span_id, span.service)
@@ -236,6 +247,10 @@ def add_tests(batch: GraphBatch, analysis: Analysis) -> None:
             candidate=test.candidate.status,
             baseline_sha256=test.baseline.schema_sha256 or "",
             candidate_sha256=test.candidate.schema_sha256 or "",
+            baseline_revision=test.baseline.revision or "",
+            candidate_revision=test.candidate.revision or "",
+            baseline_run_id=test.baseline.run_id or "",
+            candidate_run_id=test.candidate.run_id or "",
             failure_codes=[failure.code for failure in test.candidate.failures],
             failure_paths=[failure.path for failure in test.candidate.failures],
         )
@@ -258,6 +273,8 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
         name=analysis.name,
         graph_version=GRAPH_VERSION,
         trace_snapshot=analysis.trace_snapshot,
+        baseline_revision=analysis.comparison.baseline_revision or "",
+        candidate_revision=analysis.comparison.candidate_revision or "",
     )
     services = {span.service for span in analysis.spans.values()}
     services.update(test.consumer for test in analysis.tests)
@@ -271,6 +288,20 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
     add_contracts(batch, analysis)
     add_telemetry(batch, analysis)
     add_tests(batch, analysis)
+    changed = {change.boundary for change in analysis.comparison.changes}
+    warnings: list[JsonObject] = [
+        {
+            "span": warning.span,
+            "reason": warning.reason,
+            "choices": list(warning.choices),
+            "affects_change": bool(changed.intersection(warning.choices)),
+        }
+        for warning in analysis.warnings
+    ]
+    for warning in warnings:
+        warning_id = batch.scoped_id("trace-warning", warning["span"], warning["reason"])
+        batch.node("RadarTraceWarning", warning_id, **warning)
+        batch.edge("RadarComparison", "HAS_WARNING", "RadarTraceWarning", comparison_id, warning_id)
 
     graph = Graph(client)
     graph.persist(batch)
@@ -278,7 +309,7 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
     for row in impacts:
         row["failing_tests"].sort()
         row["passing_tests"].sort()
-    changed = {change.boundary for change in analysis.comparison.changes}
+        row["test_evidence"].sort(key=lambda test: test["name"])
     return {
         "version": 1,
         "comparison_id": comparison_id,
@@ -287,13 +318,5 @@ def persist_analysis(client: GraphClient, analysis: Analysis) -> JsonObject:
         "change_count": len(analysis.comparison.changes),
         "impacts": impacts,
         "paths": graph.read("trace", comparison_id) if impacts and analysis.spans else [],
-        "warnings": [
-            {
-                "span": warning.span,
-                "reason": warning.reason,
-                "choices": list(warning.choices),
-                "affects_change": bool(changed.intersection(warning.choices)),
-            }
-            for warning in analysis.warnings
-        ],
+        "warnings": warnings,
     }

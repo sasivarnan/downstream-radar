@@ -1,3 +1,4 @@
 recursive-include demo *.json *.md *.py *.rl *.yaml
+recursive-include examples *.yml
 recursive-include scripts *.py *.sh
 recursive-include tests *.py

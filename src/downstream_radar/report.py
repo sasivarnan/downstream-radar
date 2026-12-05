@@ -56,7 +56,7 @@ def validate_report(value: object) -> ReportSummary:
         if not isinstance(field, str):
             raise InputError(f"{source}.field: expected a string")
         kind = row.get("change")
-        if kind != ("field_removed" if field else "boundary_removed"):
+        if kind not in ("out_of_scope", "field_removed" if field else "boundary_removed"):
             raise InputError(f"{source}: inconsistent field and change")
         consumer = row.get("consumer")
         if consumer is not None:
@@ -66,6 +66,8 @@ def validate_report(value: object) -> ReportSummary:
         verdict = row.get("verdict")
         if verdict not in VERDICTS:
             raise InputError(f"{source}.verdict: expected breaks, passes, or unknown")
+        if kind == "out_of_scope" and verdict != "unknown":
+            raise InputError(f"{source}: out-of-scope changes must be unknown")
         failing = test_names(row.get("failing_tests"), f"{source}.failing_tests")
         passing = test_names(row.get("passing_tests"), f"{source}.passing_tests")
         count = row.get("test_count")
@@ -104,12 +106,16 @@ def render_findings(report: JsonObject) -> list[str]:
     lines = []
     for row in report["impacts"]:
         consumer = row["consumer"] or "(no known consumer)"
-        field = row["field"] or "(boundary removed)"
+        field = row["field"] or (
+            "(schema root)" if row["change"] == "out_of_scope" else "(boundary removed)"
+        )
         parts = [f"{row['verdict'].upper():7} {consumer}: {row['boundary']} {field}"]
-        if tests := row["failing_tests"] or row["passing_tests"]:
+        if row["verdict"] == "unknown":
+            if reason := row.get("reason"):
+                parts.append(reason.replace("_", " "))
+            parts.extend(row.get("details", []))
+        elif tests := row["failing_tests"] or row["passing_tests"]:
             parts.append(", ".join(tests))
-        elif row["verdict"] == "unknown" and (reason := row.get("reason")):
-            parts.append(reason.replace("_", " "))
         lines.append(" | ".join(parts))
     return lines
 

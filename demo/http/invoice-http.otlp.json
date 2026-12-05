@@ -1,0 +1,105 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Billing"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "POST /invoices",
+              "kind": 2,
+              "traceId": "57ac8259f192a57ae5d81d679aa246df",
+              "spanId": "c623eee6a2f0fa40",
+              "startTimeUnixNano": "1796370430979324870",
+              "endTimeUnixNano": "1796370431031398389",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/invoices"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "202"
+                  }
+                }
+              ],
+              "links": [],
+              "parentSpanId": "9b249e6c2ea4d845"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "Checkout"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "downstream-radar.demo"
+          },
+          "spans": [
+            {
+              "name": "POST",
+              "kind": 3,
+              "traceId": "57ac8259f192a57ae5d81d679aa246df",
+              "spanId": "9b249e6c2ea4d845",
+              "startTimeUnixNano": "1796370430962985010",
+              "endTimeUnixNano": "1796370431031795332",
+              "status": {
+                "code": 0
+              },
+              "attributes": [
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "202"
+                  }
+                }
+              ],
+              "links": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

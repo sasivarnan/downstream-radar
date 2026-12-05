@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import shutil
@@ -246,6 +247,130 @@ class EndToEndTest(unittest.TestCase):
             before,
             self.graph_query("MATCH (n) RETURN count(n) AS nodes", original["comparison_id"]),
         )
+
+    def test_strict_check_blocks_type_and_requiredness_changes(self):
+        candidate = json.loads((self.bundle / "before/event.json").read_text())
+        candidate["properties"]["currency"]["type"] = "integer"
+        candidate["properties"]["taxId"] = {"type": "string"}
+        candidate["required"].append("taxId")
+        (self.bundle / "after/event.json").write_text(json.dumps(candidate))
+        report = self.case / "report.json"
+        check = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "downstream_radar",
+                "check",
+                str(self.bundle),
+                "--database",
+                str(self.graph),
+                "--report",
+                str(report),
+                "--fail-on-unknown",
+            ],
+            env={**self.env, "RELATE_BIN": RELATE},
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(check.returncode, 1, check.stderr)
+        findings = json.loads(report.read_text())["impacts"]
+        self.assertEqual(
+            {(row["field"], tuple(row["details"])) for row in findings},
+            {
+                ("/currency", ("type changed",)),
+                ("/taxId", ("became required",)),
+            },
+        )
+        self.assertTrue(all(row["verdict"] == "unknown" for row in findings))
+
+    def test_explanation_joins_test_proof_and_partial_kafka_path(self):
+        trace_file = self.bundle / "invoice-trace.otlp.json"
+        trace = json.loads(trace_file.read_text())
+        for resource in trace["resourceSpans"]:
+            for scope in resource["scopeSpans"]:
+                scope["spans"] = [span for span in scope["spans"] if span["kind"] not in (2, 3)]
+        trace_file.write_text(json.dumps(trace))
+        report = self.native_run()
+        output = subprocess.check_output(
+            [
+                sys.executable,
+                "-m",
+                "downstream_radar",
+                "explain",
+                str(self.graph),
+                "--comparison-id",
+                report["comparison_id"],
+                "--format",
+                "json",
+            ],
+            env={**self.env, "RELATE_BIN": RELATE},
+            text=True,
+        )
+        evidence = json.loads(output)["findings"]
+        ledger = next(row for row in evidence if row["consumer"] == "Ledger")
+        self.assertEqual(ledger["field"], "/currency")
+        self.assertTrue(ledger["test_evidence"][0]["reproduces"])
+        self.assertTrue(ledger["observed_paths"][0]["partial"])
+        self.assertEqual(ledger["observed_paths"][0]["origin"], "kafka")
+        self.assertEqual(
+            ledger["observed_paths"][0]["steps"][0], "Billing kafka-send invoice.created"
+        )
+        audit = next(row for row in evidence if row["consumer"] == "Audit")
+        self.assertEqual(audit["reason"], "missing_tests")
+        self.assertFalse(audit["test_evidence"])
+
+    def test_matching_schema_hashes_do_not_override_a_stale_revision(self):
+        manifest_path = self.bundle / "radar.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["baseline"]["revision"] = "expected-base"
+        manifest["candidate"]["revision"] = "expected-head"
+        manifest_path.write_text(json.dumps(manifest))
+        evidence_path = self.bundle / manifest["test_results"]
+        evidence = json.loads(evidence_path.read_text())
+        for test in evidence["results"]:
+            test["baseline"].update(revision="expected-base", run_id="baseline-1")
+            test["candidate"].update(revision="unrelated-head", run_id="candidate-1")
+        evidence_path.write_text(json.dumps(evidence))
+        self.assertEqual(
+            {row["reason"] for row in self.native_run()["impacts"]},
+            {
+                "stale_evidence",
+                "missing_tests",
+            },
+        )
+
+    def test_http_example_uses_pytest_results_from_both_builds(self):
+        if importlib.util.find_spec("pytest") is None:
+            self.skipTest("pytest extra is required")
+        output = self.case / "http-review"
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "demo/review.py"),
+                "http",
+                "--output",
+                str(output),
+                "--enforce",
+            ],
+            env={**self.env, "RELATE_BIN": RELATE},
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        evidence = json.loads((output / "evidence.json").read_text())["findings"]
+        self.assertEqual(
+            {row["consumer"]: row["verdict"] for row in evidence},
+            {
+                "Checkout": "breaks",
+                "Support": "passes",
+            },
+        )
+        checkout = next(row for row in evidence if row["consumer"] == "Checkout")
+        test = checkout["test_evidence"][0]
+        self.assertNotEqual(test["baseline_revision"], test["candidate_revision"])
+        self.assertEqual(test["baseline_run_id"], "local-example")
+        self.assertTrue(checkout["observed_paths"])
 
 
 if __name__ == "__main__":

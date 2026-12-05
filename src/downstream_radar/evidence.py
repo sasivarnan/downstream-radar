@@ -30,6 +30,8 @@ class TestRun:
     status: TestStatus
     schema_sha256: str | None
     failures: tuple[Failure, ...]
+    revision: str | None
+    run_id: str | None
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,14 @@ def parse_test_run(value: object, source: str) -> TestRun:
         cast(TestStatus, status),
         schema_sha256.lower() if schema_sha256 else None,
         tuple(sorted(failures)),
+        optional_text(data, "revision", source),
+        optional_text(data, "run_id", source),
     )
+
+
+def optional_text(document: dict[str, object], name: str, source: str) -> str | None:
+    value = document.get(name)
+    return string_value(value, f"{source}.{name}") if value is not None else None
 
 
 def read_consumer_tests(bundle: Bundle, comparison: Comparison) -> tuple[ConsumerTest, ...]:
@@ -113,6 +122,18 @@ def read_consumer_tests(bundle: Bundle, comparison: Comparison) -> tuple[Consume
         current = baseline.schema_sha256 == (
             before.fingerprint if before else None
         ) and candidate.schema_sha256 == (after.fingerprint if after else None)
+        if comparison.baseline_revision is not None:
+            current = (
+                current
+                and baseline.revision == comparison.baseline_revision
+                and bool(baseline.run_id)
+            )
+        if comparison.candidate_revision is not None:
+            current = (
+                current
+                and candidate.revision == comparison.candidate_revision
+                and bool(candidate.run_id)
+            )
         tests[identity] = ConsumerTest(
             name, boundary, consumer, source, baseline, candidate, current
         )

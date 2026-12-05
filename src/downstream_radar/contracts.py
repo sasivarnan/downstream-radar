@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import unquote
@@ -21,6 +22,30 @@ from .documents import (
 
 HTTP_METHODS = frozenset("get put post delete options head patch trace".split())
 HTTP_RESPONSE_CODE = re.compile(r"[1-5](?:[0-9]{2}|XX)|default")
+SCHEMA_STRUCTURE = frozenset(
+    {
+        "$ref",
+        "$defs",
+        "definitions",
+        "properties",
+        "items",
+        "allOf",
+        "required",
+    }
+)
+SCHEMA_ANNOTATIONS = frozenset(
+    {
+        "$comment",
+        "$id",
+        "title",
+        "description",
+        "examples",
+        "example",
+        "default",
+        "externalDocs",
+        "xml",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -54,13 +79,16 @@ class Boundary:
     source: str
     fields: tuple[str, ...]
     fingerprint: str
+    constraints: dict[str, dict[str, tuple[str, ...]]]
+    required: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Change:
     boundary: str
-    kind: Literal["field_removed", "boundary_removed"]
+    kind: Literal["field_removed", "boundary_removed", "out_of_scope"]
     field: str = ""
+    details: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +96,8 @@ class Comparison:
     baseline: dict[str, Boundary]
     candidate: dict[str, Boundary]
     changes: tuple[Change, ...]
+    baseline_revision: str | None
+    candidate_revision: str | None
 
     @property
     def boundaries(self) -> dict[str, Boundary]:
@@ -93,55 +123,84 @@ def resolve_openapi_reference(value: object, document: JsonObject) -> object:
     return value
 
 
+class SchemaInventory:
+    def __init__(self) -> None:
+        self.fields: set[str] = set()
+        self.required: set[str] = set()
+        self.constraints: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+
+    def walk(self, schema: object, document: object, path: str, ancestors: frozenset[int]) -> None:
+        if isinstance(schema, bool):
+            self.constraints[path]["boolean schema"].add(fingerprint(schema))
+            return
+
+        source = f"schema at {path or '/'}"
+        schema = object_value(schema, source)
+        if id(schema) in ancestors:
+            raise InputError(f"{source}: recursive schemas are unsupported")
+        unsupported = sorted({"oneOf", "anyOf", "if", "prefixItems", "$dynamicRef"} & schema.keys())
+        if unsupported:
+            raise InputError(f"{source}: unsupported keyword {unsupported[0]}")
+        if "$id" in schema and schema is not document:
+            raise InputError(f"{source}: nested schema IDs are unsupported")
+
+        lineage = ancestors | {id(schema)}
+        if "$ref" in schema:
+            self.walk(reference_target(schema["$ref"], document), document, path, lineage)
+        for keyword, value in schema.items():
+            if keyword not in SCHEMA_STRUCTURE | SCHEMA_ANNOTATIONS and not keyword.startswith(
+                "x-"
+            ):
+                self.constraints[path][keyword].add(fingerprint(value))
+        for name in array_value(schema.get("required", []), f"{source}.required"):
+            if not isinstance(name, str):
+                raise InputError(f"{source}.required: expected property names")
+            self.required.add(f"{path}/{pointer_escape(name)}")
+        for name, child in object_value(
+            schema.get("properties", {}), f"{source}.properties"
+        ).items():
+            if name == "*":
+                raise InputError(f"{source}: '*' is reserved for array items in field paths")
+            pointer = f"{path}/{pointer_escape(name)}"
+            self.fields.add(pointer)
+            self.walk(child, document, pointer, lineage)
+        if "items" in schema:
+            self.walk(schema["items"], document, f"{path}/*", lineage)
+        for member in array_value(schema.get("allOf", []), f"{source}.allOf"):
+            self.walk(member, document, path, lineage)
+
+
 def schema_fields(
     schema: object,
     document: object,
     path: str = "",
     ancestors: frozenset[int] = frozenset(),
 ) -> set[str]:
-    if isinstance(schema, bool):
-        return set()
-
-    source = f"schema at {path or '/'}"
-    schema = object_value(schema, source)
-    if id(schema) in ancestors:
-        raise InputError(f"{source}: recursive schemas are unsupported")
-    unsupported = sorted({"oneOf", "anyOf", "if", "prefixItems", "$dynamicRef"} & schema.keys())
-    if unsupported:
-        raise InputError(f"{source}: unsupported keyword {unsupported[0]}")
-    if "$id" in schema and schema is not document:
-        raise InputError(f"{source}: nested schema IDs are unsupported")
-
-    lineage = ancestors | {id(schema)}
-    fields: set[str] = set()
-    if "$ref" in schema:
-        fields.update(
-            schema_fields(reference_target(schema["$ref"], document), document, path, lineage)
-        )
-
-    properties = object_value(schema.get("properties", {}), f"{source}.properties")
-    for name, child in properties.items():
-        if name == "*":
-            raise InputError(f"{source}: '*' is reserved for array items in field paths")
-        pointer = f"{path}/{pointer_escape(name)}"
-        fields.add(pointer)
-        fields.update(schema_fields(child, document, pointer, lineage))
-    if "items" in schema:
-        fields.update(schema_fields(schema["items"], document, f"{path}/*", lineage))
-    for member in array_value(schema.get("allOf", []), f"{source}.allOf"):
-        fields.update(schema_fields(member, document, path, lineage))
-    return fields
+    inventory = SchemaInventory()
+    inventory.walk(schema, document, path, ancestors)
+    return inventory.fields
 
 
 def create_boundary(
     contract: HttpResponse | KafkaEvent, source: str, schema: object, document: object
 ) -> Boundary:
     try:
-        fields = tuple(sorted(schema_fields(schema, document)))
+        inventory = SchemaInventory()
+        inventory.walk(schema, document, "", frozenset())
         digest = fingerprint({"schema": schema, "document": document})
     except (ValueError, TypeError) as error:
         raise InputError(f"{source}: {contract.key}: {error}") from error
-    return Boundary(contract, source, fields, digest)
+    return Boundary(
+        contract,
+        source,
+        tuple(sorted(inventory.fields)),
+        digest,
+        {
+            path: {keyword: tuple(sorted(values)) for keyword, values in keywords.items()}
+            for path, keywords in inventory.constraints.items()
+        },
+        tuple(sorted(inventory.required)),
+    )
 
 
 def openapi_boundaries(bundle: Bundle, entry: JsonObject, position: str) -> list[Boundary]:
@@ -244,7 +303,55 @@ def compare(bundle: Bundle) -> Comparison:
             parents = (field[:index] for index, char in enumerate(field) if char == "/" and index)
             if not any(parent in removed for parent in parents):
                 changes.append(Change(key, "field_removed", field))
-    return Comparison(baseline, candidate, tuple(changes))
+        changes.extend(coverage_changes(key, boundary, candidate[key], removed))
+    return Comparison(
+        baseline,
+        candidate,
+        tuple(changes),
+        snapshot_revision(bundle, "baseline"),
+        snapshot_revision(bundle, "candidate"),
+    )
+
+
+def snapshot_revision(bundle: Bundle, snapshot: str) -> str | None:
+    revision = bundle.manifest[snapshot].get("revision")
+    return (
+        string_value(revision, f"radar.json.{snapshot}.revision") if revision is not None else None
+    )
+
+
+def within_fields(path: str, fields: set[str]) -> bool:
+    return path in fields or any(
+        path[:index] in fields for index, char in enumerate(path) if char == "/"
+    )
+
+
+def coverage_changes(
+    key: str, before: Boundary, after: Boundary, removed: set[str]
+) -> list[Change]:
+    added = set(after.fields).difference(before.fields)
+    changed: dict[str, list[str]] = defaultdict(list)
+    for path in sorted(before.constraints.keys() | after.constraints.keys()):
+        if within_fields(path, removed | added):
+            continue
+        prior = before.constraints.get(path, {})
+        current = after.constraints.get(path, {})
+        changed[path].extend(
+            f"{keyword} changed"
+            for keyword in sorted(prior.keys() | current.keys())
+            if prior.get(keyword) != current.get(keyword)
+        )
+    prior_required, current_required = set(before.required), set(after.required)
+    for path in sorted(prior_required ^ current_required):
+        new_parent = path not in added and within_fields(path, added)
+        if not within_fields(path, removed) and not new_parent:
+            state = "became required" if path in current_required else "became optional"
+            changed[path].append(state)
+    return [
+        Change(key, "out_of_scope", path, tuple(details))
+        for path, details in sorted(changed.items())
+        if details
+    ]
 
 
 def removed_field_contains(field: str, failure_path: str) -> bool:

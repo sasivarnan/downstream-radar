@@ -1,1 +1,161 @@
-{"change_count":1,"comparison_id":"7ec1848b1e9433fbe5d4e062075b44a6cd267332a3e7c627c9d392aada54e668","impacts":[{"boundary":"kafka:demo/invoice.created#InvoiceCreated","change":"field_removed","consumer":"Audit","failing_tests":[],"field":"/currency","observed":true,"passing_tests":[],"reason":"missing_tests","test_count":0,"verdict":"unknown"},{"boundary":"kafka:demo/invoice.created#InvoiceCreated","change":"field_removed","consumer":"Ledger","failing_tests":["ledger_post_invoice"],"field":"/currency","observed":true,"passing_tests":[],"reason":"verified_break","test_count":1,"verdict":"breaks"},{"boundary":"kafka:demo/invoice.created#InvoiceCreated","change":"field_removed","consumer":"Notifications","failing_tests":[],"field":"/currency","observed":true,"passing_tests":["notifications_email_customer"],"reason":"passing_tests","test_count":1,"verdict":"passes"}],"paths":[{"boundary":"kafka:demo/invoice.created#InvoiceCreated","consumer":"Audit","correlation":["parent","parent","link"],"span_ids":["57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845","57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40","57ac8259f192a57ae5d81d679aa246df:778054d25e377cea","8c409d063f02653ed66ed204e4a826d7:6da8b2cf0c654d8e"],"steps":["Checkout http-client POST","Billing http-server POST /invoices","Billing kafka-send invoice.created","Audit kafka-process invoice.created"]},{"boundary":"kafka:demo/invoice.created#InvoiceCreated","consumer":"Ledger","correlation":["parent","parent","link"],"span_ids":["57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845","57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40","57ac8259f192a57ae5d81d679aa246df:778054d25e377cea","c6c02a47e43cf0ddcc0f41634014b409:696691827d6fa544"],"steps":["Checkout http-client POST","Billing http-server POST /invoices","Billing kafka-send invoice.created","Ledger kafka-process invoice.created"]},{"boundary":"kafka:demo/invoice.created#InvoiceCreated","consumer":"Notifications","correlation":["parent","parent","link"],"span_ids":["57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845","57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40","57ac8259f192a57ae5d81d679aa246df:778054d25e377cea","c15b2e8861b97cd2ff762eef1988107a:b6f767cd31e877a1"],"steps":["Checkout http-client POST","Billing http-server POST /invoices","Billing kafka-send invoice.created","Notifications kafka-process invoice.created"]}],"span_count":6,"trace_snapshot":"baseline","version":1,"warnings":[]}
+{
+  "change_count": 1,
+  "comparison_id": "005086620aaccf4c748480661cb98cb22bd1b92520bcb77b89301f77a98191b4",
+  "impacts": [
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "change": "field_removed",
+      "consumer": "Audit",
+      "details": [],
+      "failing_tests": [],
+      "field": "/currency",
+      "observed": true,
+      "passing_tests": [],
+      "reason": "missing_tests",
+      "test_count": 0,
+      "test_evidence": [],
+      "verdict": "unknown"
+    },
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "change": "field_removed",
+      "consumer": "Ledger",
+      "details": [],
+      "failing_tests": [
+        "demo/contracts/invoice_checks.py::test_ledger"
+      ],
+      "field": "/currency",
+      "observed": true,
+      "passing_tests": [],
+      "reason": "verified_break",
+      "test_count": 1,
+      "test_evidence": [
+        {
+          "baseline": "passed",
+          "baseline_revision": "fixture:64dedee3806d6a6b425c485221cfab49399390ac6fe02a785259a7770ab1d4d7",
+          "baseline_run_id": "local-example",
+          "baseline_sha256": "8f43caa275944f8222346b794a5b33d328d73506e6d142e6d7ca8e8448f451ab",
+          "candidate": "failed",
+          "candidate_revision": "fixture:4f5416467e3acc8a8945e0cdd4c7c11a7c4f1e67cbec119338bbbb0c8c9796d4",
+          "candidate_run_id": "local-example",
+          "candidate_sha256": "45f1fb24cb75e73f0845bf0f531cc586eb27268ca2ee0616793f2f3f1d96dcda",
+          "current": true,
+          "failure_paths": [
+            "/currency"
+          ],
+          "name": "demo/contracts/invoice_checks.py::test_ledger",
+          "reproduces": true,
+          "source": "demo/contracts/invoice_checks.py::test_ledger"
+        }
+      ],
+      "verdict": "breaks"
+    },
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "change": "field_removed",
+      "consumer": "Notifications",
+      "details": [],
+      "failing_tests": [],
+      "field": "/currency",
+      "observed": true,
+      "passing_tests": [
+        "demo/contracts/invoice_checks.py::test_notifications"
+      ],
+      "reason": "passing_tests",
+      "test_count": 1,
+      "test_evidence": [
+        {
+          "baseline": "passed",
+          "baseline_revision": "fixture:64dedee3806d6a6b425c485221cfab49399390ac6fe02a785259a7770ab1d4d7",
+          "baseline_run_id": "local-example",
+          "baseline_sha256": "8f43caa275944f8222346b794a5b33d328d73506e6d142e6d7ca8e8448f451ab",
+          "candidate": "passed",
+          "candidate_revision": "fixture:4f5416467e3acc8a8945e0cdd4c7c11a7c4f1e67cbec119338bbbb0c8c9796d4",
+          "candidate_run_id": "local-example",
+          "candidate_sha256": "45f1fb24cb75e73f0845bf0f531cc586eb27268ca2ee0616793f2f3f1d96dcda",
+          "current": true,
+          "failure_paths": [],
+          "name": "demo/contracts/invoice_checks.py::test_notifications",
+          "reproduces": false,
+          "source": "demo/contracts/invoice_checks.py::test_notifications"
+        }
+      ],
+      "verdict": "passes"
+    }
+  ],
+  "paths": [
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "consumer": "Audit",
+      "correlation": [
+        "parent",
+        "parent",
+        "link"
+      ],
+      "origin": "http",
+      "partial": false,
+      "span_ids": [
+        "57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845",
+        "57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40",
+        "57ac8259f192a57ae5d81d679aa246df:778054d25e377cea",
+        "8c409d063f02653ed66ed204e4a826d7:6da8b2cf0c654d8e"
+      ],
+      "steps": [
+        "Checkout http-client POST",
+        "Billing http-server POST /invoices",
+        "Billing kafka-send invoice.created",
+        "Audit kafka-process invoice.created"
+      ]
+    },
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "consumer": "Ledger",
+      "correlation": [
+        "parent",
+        "parent",
+        "link"
+      ],
+      "origin": "http",
+      "partial": false,
+      "span_ids": [
+        "57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845",
+        "57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40",
+        "57ac8259f192a57ae5d81d679aa246df:778054d25e377cea",
+        "c6c02a47e43cf0ddcc0f41634014b409:696691827d6fa544"
+      ],
+      "steps": [
+        "Checkout http-client POST",
+        "Billing http-server POST /invoices",
+        "Billing kafka-send invoice.created",
+        "Ledger kafka-process invoice.created"
+      ]
+    },
+    {
+      "boundary": "kafka:demo/invoice.created#InvoiceCreated",
+      "consumer": "Notifications",
+      "correlation": [
+        "parent",
+        "parent",
+        "link"
+      ],
+      "origin": "http",
+      "partial": false,
+      "span_ids": [
+        "57ac8259f192a57ae5d81d679aa246df:9b249e6c2ea4d845",
+        "57ac8259f192a57ae5d81d679aa246df:c623eee6a2f0fa40",
+        "57ac8259f192a57ae5d81d679aa246df:778054d25e377cea",
+        "c15b2e8861b97cd2ff762eef1988107a:b6f767cd31e877a1"
+      ],
+      "steps": [
+        "Checkout http-client POST",
+        "Billing http-server POST /invoices",
+        "Billing kafka-send invoice.created",
+        "Notifications kafka-process invoice.created"
+      ]
+    }
+  ],
+  "span_count": 6,
+  "trace_snapshot": "baseline",
+  "version": 1,
+  "warnings": []
+}

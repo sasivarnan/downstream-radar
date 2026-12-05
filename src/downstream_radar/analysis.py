@@ -8,7 +8,7 @@ from .documents import Bundle, InputError, fingerprint, string_value
 from .evidence import ConsumerTest, read_consumer_tests
 from .telemetry import Observation, Span, TraceWarning, observe, read_traces
 
-GRAPH_VERSION = 2
+GRAPH_VERSION = 3
 
 
 @dataclass(frozen=True)

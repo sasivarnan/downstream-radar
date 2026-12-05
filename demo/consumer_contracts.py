@@ -5,22 +5,11 @@ import json
 from pathlib import Path
 
 from downstream_radar.contracts import KafkaEvent, compare
-from downstream_radar.documents import Bundle, pointer_value
+from downstream_radar.documents import Bundle
+from downstream_radar.test_runs import MissingRequiredField
+from downstream_radar.test_runs import require_field as require
 
 BOUNDARY = KafkaEvent("demo", "invoice.created", "InvoiceCreated").key
-
-
-class MissingField(Exception):
-    def __init__(self, path):
-        super().__init__(path)
-        self.path = path
-
-
-def require(payload, path):
-    try:
-        return pointer_value(payload, path)
-    except (KeyError, IndexError, TypeError, ValueError) as error:
-        raise MissingField(path) from error
 
 
 def ledger_post_invoice(payload):
@@ -45,7 +34,7 @@ CONSUMERS = {
 def run_case(case, payload, fingerprint):
     try:
         case(payload)
-    except MissingField as error:
+    except MissingRequiredField as error:
         return {
             "status": "failed",
             "schema_sha256": fingerprint,

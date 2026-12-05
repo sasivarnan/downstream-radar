@@ -1,0 +1,54 @@
+name: Downstream Radar
+
+on:
+  pull_request:
+    paths:
+      - "demo/invoices/**"
+      - "demo/contracts/**"
+      - "src/downstream_radar/**"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Relate and Downstream Radar
+        run: |
+          mkdir -p "$RUNNER_TEMP/radar-bin"
+          cd "$RUNNER_TEMP/radar-bin"
+          curl -fsSLo relate https://github.com/relatedb/relate/releases/download/v1.5.0/relate-linux-amd64
+          printf '%s  %s\n' fc4eec69a6bd1d6ece7a08fb058171d932aeee0ab4c53b6b8be194263a59dd1c relate | sha256sum --check
+          chmod +x relate
+          echo "$PWD" >> "$GITHUB_PATH"
+          python -m pip install "$GITHUB_WORKSPACE[pytest]"
+      - name: Run contract tests and enforce the gate
+        env:
+          BASELINE_REF: ${{ github.event.pull_request.base.sha }}
+          CANDIDATE_REF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          python demo/review.py invoice --output build/pr-radar --enforce \
+            --baseline-ref "$BASELINE_REF" --candidate-ref "$CANDIDATE_REF" --run-id "$run_url"
+      - name: Publish the PR summary
+        if: always()
+        run: |
+          if test -f build/pr-radar/summary.md; then
+            cat build/pr-radar/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-radar
+          path: build/pr-radar/
+          if-no-files-found: ignore

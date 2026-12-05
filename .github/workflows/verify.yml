@@ -14,8 +14,8 @@ jobs:
     env:
       RELATE_TELEMETRY: "off"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install the pinned Relate CLI
@@ -51,7 +51,11 @@ jobs:
           fi
           bash scripts/demo.sh build/restore restore
           downstream-radar gate build/restore/report.json
-      - uses: actions/upload-artifact@v4
+      - name: Exercise the pytest adapter and joined reports
+        run: |
+          python demo/review.py invoice --output build/invoice-review
+          python demo/review.py http --output build/http-review
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: downstream-radar-python-${{ matrix.python-version }}
@@ -62,3 +66,5 @@ jobs:
             build/break/report.json
             build/restore/*.rl
             build/restore/report.json
+            build/invoice-review/
+            build/http-review/

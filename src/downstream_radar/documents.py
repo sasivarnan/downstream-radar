@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,14 @@ def reject_constant(value: str) -> None:
 
 def parse_json(source: str) -> Any:
     return json.loads(source, object_pairs_hook=unique_keys, parse_constant=reject_constant)
+
+
+def write_json(path: Path, document: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        pending = Path(directory) / path.name
+        pending.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        pending.replace(path)
 
 
 class OpenApiLoader(yaml.SafeLoader):

@@ -14,7 +14,8 @@ dependencies = ["PyYAML>=6.0.2,<7"]
 
 [project.optional-dependencies]
 capture = ["confluent-kafka==2.16.2", "opentelemetry-sdk==1.45.3"]
-dev = ["build>=1.2,<2", "mypy>=1.15,<3", "ruff>=0.14,<1", "types-PyYAML>=6,<7"]
+pytest = ["pytest>=8,<10"]
+dev = ["build>=1.2,<2", "mypy>=1.15,<3", "ruff>=0.14,<1", "types-PyYAML>=6,<7", "pytest>=8,<10"]
 
 [project.scripts]
 downstream-radar = "downstream_radar.cli:main"
