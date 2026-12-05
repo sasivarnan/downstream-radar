@@ -11,6 +11,8 @@ flowchart TB
     event --> audit["Audit<br/>UNKNOWN · no candidate test"]
 ```
 
+[Download the 91-second demo](https://github.com/sasivarnan/downstream-radar/releases/download/v0.3.1/downstream-radar-demo.mp4) to see the contract diff, the trace through Relate, and the gate before and after the fix.
+
 ## Replay the Kafka example
 
 Use Python 3.10 or later and [Relate CLI 1.5.0](https://github.com/relatedb/relate/releases/tag/v1.5.0) on PATH. Run these commands from the repository root. The replay uses a saved trace and runs the consumer tests locally. It needs no Kafka broker or credentials.
