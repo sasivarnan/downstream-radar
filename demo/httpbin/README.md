@@ -4,6 +4,10 @@ This pilot runs [Postman’s httpbin](https://github.com/postmanlabs/httpbin) 0.
 
 This repo supplies a small OpenAPI contract for the endpoint. The pilot reads the contract at each Git revision and uses a response filter to simulate removing a field from httpbin. Both tests stay the same. A local OpenTelemetry export records the client and server spans for each real request.
 
+## GitHub proof
+
+[PR #1](https://github.com/sasivarnan/downstream-radar/pull/1) removes `args` and restores it in the next revision. In the [blocked run](https://github.com/sasivarnan/downstream-radar/actions/runs/47470386456), Query Inspector's test fails on `/args/probe` while URL Monitor's test stays green. The PR links both runs. Their logs show the result and the HTTP path, and their artifacts include the saved graph and test evidence.
+
 ## Run the comparison
 
 Use the [project setup](../../README.md#install), then install the pilot dependencies from the repo root.
